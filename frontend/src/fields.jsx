@@ -504,7 +504,8 @@ export const FIELDS_CSS = `
 /* a line named in a table */
 .linelbl{display:inline-flex;align-items:center;gap:7px;flex-wrap:wrap;min-width:0}
 .linelbl .ptile{width:20px;height:20px;border-radius:5px}
-.locmini{display:inline-flex;align-items:center;gap:3px;font-size:11.5px;font-weight:550;color:var(--brand);
+/* brand mixed toward the text colour: readable on the tint in both themes */
+.locmini{display:inline-flex;align-items:center;gap:3px;font-size:11.5px;font-weight:550;color:color-mix(in srgb,var(--brand) 62%,var(--ink));
   padding:1px 7px 1px 5px;border-radius:99px;background:var(--brand-tint);white-space:nowrap}
 @media(prefers-reduced-motion:reduce){
   .sgpop,.locchip.on.pop,.locchip.on.pop .locpin{animation:none}

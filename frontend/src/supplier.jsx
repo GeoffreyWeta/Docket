@@ -17,6 +17,10 @@ import { Icon, SealMark } from "./icons";
 import { DUR, cue, useCountUp, useFlip, usePrev } from "./motion";
 import { ConfirmDialog, CountUp, LiveCountdown, RollNumber, Sparkline, TypeOut, tabKeys } from "./ui";
 
+/** A unit counted: "2,500 litres", "1 litre", "800 kg", "3 boxes". */
+const unitWord = (u, n) => (n === 1 || /^(g|kg|ml|km)$/.test(u) || /s$/.test(u) ? u
+  : /(x|ch|sh)$/.test(u) ? u + "es" : u + "s");
+
 /* ---------------- supplier portal ---------------- */
 
 /* THE VENDOR'S PAGE.
@@ -807,6 +811,9 @@ function BidRoomFor({ api, t }) {
   const [prices, setPrices] = useState((draft0 && draft0.prices) || {});
   /* How many of each line the vendor can supply. Blank means all of it. */
   const [qtys, setQtys] = useState((draft0 && draft0.qtys) || {});
+  /* Lines where the vendor chose "Part" and has not typed the amount yet:
+     blank there means "still to say", not "all of it". */
+  const [parting, setParting] = useState({});
   /* On an open tender a vendor changes their bid in place to move up. */
   const [revising, setRevising] = useState(false);
   const [restored, setRestored] = useState(!!draft0);
@@ -844,11 +851,29 @@ function BidRoomFor({ api, t }) {
      be a whole number no larger than what was asked for. */
   const qtyOf = (l) => {
     const raw = String(qtys[l.id] ?? "").trim();
-    if (!raw) return l.qty;
+    if (!raw) return parting[l.id] ? NaN : l.qty;
     if (/^0+$/.test(raw)) return 0;
     const n = num(raw);
     return Number.isFinite(n) && n <= l.qty ? n : NaN;
   };
+  /* All of a line, part of it, or none: what the three-way choice shows. */
+  const modeOf = (l) => {
+    const raw = String(qtys[l.id] ?? "").trim();
+    return /^0+$/.test(raw) ? "none" : raw || parting[l.id] ? "part" : "all";
+  };
+  const setMode = (l, m) => {
+    setParting((p) => ({ ...p, [l.id]: m === "part" }));
+    setQtys((x) => ({ ...x, [l.id]: m === "none" ? "0" : m === "part" && !/^0+$/.test(String(x[l.id] ?? "")) ? (x[l.id] ?? "") : "" }));
+    if (m === "part") setTimeout(() => document.getElementById(`qty-${l.id}`)?.focus(), 0);
+  };
+  /* A bid on file lists every line's quantity; the full amount reads back as
+     "all of it" rather than as a part that happens to be everything. */
+  const qtysFrom = (saved) => Object.fromEntries(Object.entries(saved || {}).map(([k, v]) => {
+    const line = (t.lines || []).find((l) => l.id === k);
+    return [k, line && Number(v) === line.qty ? "" : String(v)];
+  }));
+  /* "2000" reads back as "2,000" once the box is left. */
+  const tidy = (v) => { const n = num(v); return Number.isFinite(n) ? n.toLocaleString("en-US") : v; };
   const linesTotal = hasLines ? t.lines.reduce((s, l) => {
     const q = qtyOf(l);
     return s + (q > 0 ? (num(prices[l.id]) || 0) * q : 0);
@@ -858,6 +883,11 @@ function BidRoomFor({ api, t }) {
       && t.lines.some((l) => qtyOf(l) > 0) && Number.isSafeInteger(linesTotal)
     : num(form.amount) > 0;
   const sealTotal = hasLines ? linesTotal : num(form.amount) || 0;
+  /* What the price sheet counts in its header and under its total. */
+  const supplying = hasLines ? t.lines.filter((l) => modeOf(l) !== "none") : [];
+  const pricedN = supplying.filter((l) => num(prices[l.id]) > 0 && qtyOf(l) > 0).length;
+  const skippedN = hasLines ? t.lines.length - supplying.length : 0;
+  const shownTotal = useCountUp(linesTotal, DUR.settle);
   const notShortlisted = !myBid && rnd && rnd.mine === false;
   const myDocs = (state.documents || []).filter((x) => x.kind === "bid" && x.tenderId === t.id);
   const tenderDocs = (state.documents || []).filter((x) => x.kind === "tender" && x.tenderId === t.id);
@@ -950,6 +980,7 @@ function BidRoomFor({ api, t }) {
       draft.clear();
       setPrices({});
       setQtys({});
+      setParting({});
       setForm({ amount: "", decl: false });
       setRestored(false);
       setRevising(false);
@@ -970,7 +1001,7 @@ function BidRoomFor({ api, t }) {
          one rate does not mean typing forty again. */
       if (was) {
         setPrices(Object.fromEntries(Object.entries(was.lines).map(([k, v]) => [k, String(v)])));
-        setQtys(Object.fromEntries(Object.entries(was.qtys).map(([k, v]) => [k, String(v)])));
+        setQtys(qtysFrom(was.qtys));
         setForm((f) => ({ ...f, amount: was.amount != null && !hasLines ? String(was.amount) : "" }));
       }
       toast.undo("Sealed bid withdrawn", "Your documents are unlocked. Submit a replacement any time before the deadline.",
@@ -995,7 +1026,7 @@ function BidRoomFor({ api, t }) {
   const startRevising = () => {
     if (!myBid) return;
     setPrices(Object.fromEntries(Object.entries(myBid.lines || {}).map(([k, v]) => [k, String(v)])));
-    setQtys(Object.fromEntries(Object.entries(myBid.qtys || {}).map(([k, v]) => [k, String(v)])));
+    setQtys(qtysFrom(myBid.qtys));
     setForm({ amount: myBid.amount != null && !hasLines ? String(myBid.amount) : "", decl: false });
     setRevising(true);
   };
@@ -1222,52 +1253,118 @@ function BidRoomFor({ api, t }) {
         </div>
       ) : st === "published" ? (
         <div className="card" style={{ marginBottom: 14 }}>
-          <div className="chead"><h3>{revising ? "Change your bid" : isOpen ? "Your bid" : "Your sealed bid"}</h3>
-            <span className="hint" style={{ marginLeft: "auto", marginTop: 0 }}>
-              {outstanding.length === 0 ? (isOpen ? "ready to submit" : "ready to seal") : outstanding.length + " left"}
+          <div className="chead bidchead"><h3>{revising ? "Change your bid" : isOpen ? "Your bid" : "Your sealed bid"}</h3>
+            {/* The draft's state sits quietly by the title instead of taking a
+                paragraph of its own above the prices. */}
+            <span className={"draftsave" + (/Could not/.test(draft.status || "") ? " bad" : "")} role="status">
+              {typed && draft.status ? <><Icon n={/Could not/.test(draft.status) ? "alert" : /Saved/.test(draft.status) ? "check" : "clock"} s={11} />{draft.status}</> : null}
             </span>
-            {revising && <button className="btn sm" style={{ marginLeft: 10 }}
-                                 onClick={() => { setRevising(false); setPrices({}); setQtys({}); }}>Cancel</button>}
+            <span className={"bidpill" + (outstanding.length === 0 ? " ok" : "")}>
+              {outstanding.length === 0 ? <><Icon n="check" s={11} />{isOpen ? "Ready to submit" : "Ready to seal"}</>
+                : `${outstanding.length} ${outstanding.length === 1 ? "thing" : "things"} left`}
+            </span>
+            {revising && <button className="btn sm"
+                                 onClick={() => { setRevising(false); setPrices({}); setQtys({}); setParting({}); }}>Cancel</button>}
           </div>
           <div className="cbody">
-            {typed && <p className="hint" role="status">{draft.status || "Saving on this device..."}</p>}
             {restored && typed && (
               <div className="notice" role="status" style={{ marginBottom: 12 }}>
                 Draft restored. These are the prices you typed last time on this device. Nothing is sent until you seal.
               </div>
             )}
             {hasLines ? (
+              /* The price sheet. Each line is a card: what it is and how much
+                 is asked for, the rate (naira in front, the unit behind), what
+                 the line comes to, and a three-way choice of all / part /
+                 none in place of a quantity box that meant "all" when empty.
+                 A line turns its number into a tick once it is done. */
               <div className="frow" id="sb-price">
-                <label className="lbl">Your rate for each line, and how many you can supply</label>
-                <div className="hint" style={{ marginTop: 0, marginBottom: 8 }}>
-                  In naira, per unit, fixed for the contract term. If you cannot supply the full quantity of a line,
-                  enter how many you can (0 if none); leave it blank to supply all of it. The total works itself out below.
+                <div className="bidtop">
+                  <span className="lbl" style={{ margin: 0 }}>Price each line</span>
+                  {supplying.length > 0 && (
+                    <span className={"bidprog" + (pricedN === supplying.length ? " ok" : "")}>
+                      <i style={{ width: (pricedN / supplying.length) * 100 + "%" }} aria-hidden="true" />
+                      {pricedN} of {supplying.length} priced
+                    </span>
+                  )}
                 </div>
-                {t.lines.map((l) => (
-                  /* .priceline stacks the line above its rate and running total
-                     on a phone, and lays all three out in a row from 600px up */
-                  <div key={l.id} className="priceline">
-                    <div className="pdesc"><LineLabel line={l} /><div className="mono faint" style={{ fontSize: 11 }}>{l.qty.toLocaleString()} × {l.unit}</div></div>
-                    <input className="in" type="text" inputMode="numeric" placeholder={"per " + l.unit} aria-label={"Unit rate for " + lineName(l)}
-                           aria-invalid={!!String(prices[l.id] || "").trim() && !Number.isFinite(num(prices[l.id]))}
-                           aria-describedby={`rate-help-${l.id}`} value={prices[l.id] ?? ""} onChange={(e) => setPrices((p) => ({ ...p, [l.id]: e.target.value }))} />
-                    <div className="money ptotal">{num(prices[l.id]) > 0 && qtyOf(l) > 0 ? fmtMoney(num(prices[l.id]) * qtyOf(l)) : "-"}</div>
-                    <div style={{ gridColumn: "1 / -1", display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", fontSize: 12.5 }}>
-                      <label htmlFor={`qty-${l.id}`} className="muted">You can supply</label>
-                      <input id={`qty-${l.id}`} className="in" type="text" inputMode="numeric" style={{ maxWidth: 110 }}
-                             placeholder={l.qty.toLocaleString()} aria-invalid={!Number.isFinite(qtyOf(l))}
-                             value={qtys[l.id] ?? ""} onChange={(e) => setQtys((x) => ({ ...x, [l.id]: e.target.value }))} />
-                      <span className="muted">of {l.qty.toLocaleString()} {l.unit}{qtyOf(l) === 0 ? " (not offered, no rate needed)" : ""}</span>
-                    </div>
-                    <div id={`rate-help-${l.id}`} className="hint" style={{ gridColumn: "1 / -1" }}>
-                      {!Number.isFinite(qtyOf(l)) ? `Enter a whole number from 0 to ${l.qty.toLocaleString()}, or leave it blank to supply all of it.`
-                        : String(prices[l.id] || "").trim() && !Number.isFinite(num(prices[l.id])) ? "Enter a positive whole amount, for example 1,250. Fractions and negative amounts are not supported." : "Whole naira only. Commas are optional."}
+                <div className="hint" style={{ marginTop: 2, marginBottom: 10 }}>
+                  Your rate per unit in whole naira, fixed for the contract term. Can't supply all of a line?
+                  Choose <b>Part</b> or <b>Can't supply</b> under it.
+                </div>
+                <div className="bidlines">
+                  {t.lines.map((l, i) => {
+                    const mode = modeOf(l);
+                    const q = qtyOf(l);
+                    const rate = num(prices[l.id]);
+                    const rateBad = !!String(prices[l.id] ?? "").trim() && !Number.isFinite(rate);
+                    const qtyBad = !Number.isFinite(q);
+                    const off = mode === "none";
+                    const total = rate > 0 && q > 0 ? rate * q : 0;
+                    const done = off || total > 0;
+                    const units = (n) => `${n.toLocaleString()} ${unitWord(l.unit, n)}`;
+                    return (
+                      <div key={l.id} className={"bidline" + (done ? " done" : "") + (off ? " off" : "") + (rateBad || qtyBad ? " bad" : "")}>
+                        <span className="bidn" aria-hidden="true">{done && !off ? <Icon n="check" s={12} /> : i + 1}</span>
+                        <div className="biddesc">
+                          <LineLabel line={l} />
+                          <span className="bidask">{units(l.qty)} asked for</span>
+                        </div>
+                        <div className={"moneyin" + (off ? " dis" : "")}>
+                          <span className="cur" aria-hidden="true">₦</span>
+                          <input className="in" type="text" inputMode="numeric" disabled={off}
+                                 placeholder={off ? "not needed" : "0"} aria-label={"Unit rate for " + lineName(l)}
+                                 aria-invalid={rateBad} aria-describedby={rateBad || qtyBad ? `rate-help-${l.id}` : undefined}
+                                 value={off ? "" : prices[l.id] ?? ""}
+                                 onChange={(e) => setPrices((p) => ({ ...p, [l.id]: e.target.value }))}
+                                 onBlur={(e) => setPrices((p) => ({ ...p, [l.id]: tidy(e.target.value) }))} />
+                          <span className="per" aria-hidden="true">/ {l.unit}</span>
+                        </div>
+                        <div className="bidtot">
+                          <span className="money">{off ? "Not supplied" : total ? fmtMoney(total) : "-"}</span>
+                          {total > 0 && <span className="bidcalc">{q.toLocaleString()} × {fmtMoney(rate)}</span>}
+                        </div>
+                        <div className="bidsupply">
+                          <div className="segs" role="radiogroup" aria-label={"How much of " + lineName(l) + " you can supply"}>
+                            {[["all", `All ${units(l.qty)}`], ["part", "Part"], ["none", "Can't supply"]].map(([m, text]) => (
+                              <label key={m} className={"seg" + (mode === m ? " on" : "")}>
+                                <input type="radio" name={"supply-" + l.id} checked={mode === m} onChange={() => setMode(l, m)} />
+                                {text}
+                              </label>
+                            ))}
+                          </div>
+                          {mode === "part" && (
+                            <span className="bidpart">
+                              <input id={`qty-${l.id}`} className="in" type="text" inputMode="numeric" placeholder="How many?"
+                                     aria-label={`How much of ${lineName(l)} you can supply, in ${unitWord(l.unit, 2)}`}
+                                     aria-invalid={qtyBad} value={qtys[l.id] ?? ""}
+                                     onChange={(e) => setQtys((x) => ({ ...x, [l.id]: e.target.value }))}
+                                     onBlur={(e) => setQtys((x) => ({ ...x, [l.id]: tidy(e.target.value) }))} />
+                              <span className="muted">of {units(l.qty)}</span>
+                            </span>
+                          )}
+                        </div>
+                        {(rateBad || qtyBad) && (
+                          <div id={`rate-help-${l.id}`} className="bidhelp">
+                            <Icon n="alert" s={12} />
+                            {qtyBad ? `Enter how many ${unitWord(l.unit, 2)} you can supply: a whole number up to ${l.qty.toLocaleString()}.`
+                              : "Enter a whole amount, for example 1,250. No decimals or minus signs."}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className={"bidsum" + (linesTotal > 0 ? " on" : "")}>
+                  <div>
+                    <div className="bidsuml">Total bid</div>
+                    <div className="bidsums">
+                      {pricedN} {pricedN === 1 ? "line" : "lines"} priced
+                      {skippedN > 0 ? ` · ${skippedN} not supplied` : ""}
+                      {pricedN < supplying.length ? ` · ${supplying.length - pricedN} still to price` : ""}
                     </div>
                   </div>
-                ))}
-                <div style={{ display: "flex", justifyContent: "flex-end", gap: 12, borderTop: "1px solid var(--line)", paddingTop: 10, alignItems: "baseline" }}>
-                  <span className="lbl" style={{ margin: 0 }}>Total bid</span>
-                  <span className="money" style={{ fontWeight: 600, fontSize: 16 }}>{fmtMoney(linesTotal)}</span>
+                  <span className="money bidsumv">{fmtMoney(shownTotal)}</span>
                 </div>
               </div>
             ) : (

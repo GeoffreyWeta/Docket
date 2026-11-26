@@ -607,19 +607,6 @@ label.btn[aria-disabled="true"]{opacity:.42;cursor:not-allowed;box-shadow:none}
 /* criterion: name on its own row, then weight · remove */
 .critedit{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center;margin-bottom:10px}
 .critedit>.cname{grid-column:1 / -1}
-/* a priced tender line in the bid room: what it is, then the rate and the
-   extended total side by side underneath it */
-.priceline{display:grid;grid-template-columns:1fr auto;gap:6px 10px;align-items:center;
-  padding:10px 0;border-bottom:1px dashed var(--line)}
-.priceline:last-of-type{border-bottom:0}
-/* :last-of-type means the last div, and the Total bid row after the lines is a
-   div, so the last line kept its dashed rule right on top of the total's solid
-   one. The last .priceline is the one with no .priceline after it. A rule of
-   its own, so a browser without :has() drops only this line. */
-.priceline:not(:has(~ .priceline)){border-bottom:0}
-.priceline .pdesc{grid-column:1 / -1;font-size:13.5px}
-.priceline .in{max-width:none}
-.priceline .ptotal{text-align:right;font-size:13px;color:var(--muted)}
 
 /* ============================================================ tables
    A seven-column comparison does not fit a phone, and pinch-zooming a table
@@ -804,8 +791,6 @@ label.btn[aria-disabled="true"]{opacity:.42;cursor:not-allowed;box-shadow:none}
   .lineedit{grid-template-columns:100px 130px minmax(0,1fr) minmax(0,1fr) auto}
   .critedit{grid-template-columns:1fr 110px auto}
   .critedit>.cname{grid-column:auto}
-  .priceline{grid-template-columns:1fr 150px 130px}
-  .priceline .pdesc{grid-column:auto}
 }
 
 /* ---- ${BP.tab}px · tablet: records become tables, controls stop being
@@ -1099,7 +1084,6 @@ export const EXTRA_CSS = `
 .docrow{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:9px 0;
   border-bottom:1px dashed var(--line);font-size:13px;min-width:0;overflow-wrap:anywhere}
 .public-title{margin:0;font-size:18px;line-height:1.3;font-weight:600}
-.priceline .money{overflow-wrap:anywhere;white-space:normal}
 .lcell>.ltot{white-space:normal;overflow:visible;overflow-wrap:anywhere}
 .tabtoolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:16px;min-width:0}
 .tabtoolbar>.tabs{flex:1;min-width:0;margin-bottom:0}
