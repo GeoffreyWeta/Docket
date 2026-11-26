@@ -93,6 +93,27 @@ export const PORTAL_CSS = `
 .bidsums{font-size:11.5px;color:var(--muted);margin-top:2px}
 .bidsum.on .bidsums{color:color-mix(in srgb,var(--muted) 55%,var(--ink))}
 .bidsumv{font-size:22px;font-weight:700;letter-spacing:-.01em;white-space:nowrap}
+/* ---- where an open-tender bid stands, line by line ---- */
+.rankchip{display:inline-flex;align-items:center;gap:4px;align-self:flex-start;font-size:11px;font-weight:600;
+  padding:2px 8px;border-radius:99px;white-space:nowrap;background:var(--brass-tint);color:var(--gold-ink,var(--ink));
+  border:1px solid var(--chip-warn-line,var(--line))}
+.rankchip.best{background:var(--green-tint);color:var(--green);border-color:var(--chip-ok-line,var(--green-2))}
+.rankchip .ic{margin:0}
+.standtop{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+.standpos{font-size:34px;font-weight:700;line-height:1;color:var(--gold-ink,var(--ink))}
+.standpos.best{color:var(--green)}
+.standlines{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.standhead{font-size:11.5px;font-weight:600;color:var(--muted);margin-bottom:4px}
+.standline{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px 12px;align-items:center;
+  padding:8px 0;border-bottom:1px dashed var(--line);font-size:13px}
+.standline:last-child{border-bottom:0}
+.standline .rankchip{align-self:center}
+.standrate{font-size:12.5px;color:var(--muted);white-space:nowrap}
+@media(max-width:420px){
+  .standline{grid-template-columns:minmax(0,1fr) auto}
+  .standline .standrate{grid-column:1;grid-row:2}
+  .standline .rankchip{grid-column:2;grid-row:1 / span 2}
+}
 @media(prefers-reduced-motion:reduce){
   .bidline.done:not(.off) .bidn,.bidpart{animation:none}
   .bidprog i{transition:none}

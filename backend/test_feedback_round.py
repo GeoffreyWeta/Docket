@@ -164,8 +164,10 @@ ok("vendor A bids", code == 200, code)
 code, _ = call("POST", f"/api/tenders/{ot.id}/bids/", B_K, {"decl": True, "lines": {line: 800}})
 ok("vendor B bids lower", code == 200, code)
 st = tender_for(A_K, ot.id)["standing"]
-ok("A is told they are 2nd of 2", st == {"position": 2, "of": 2}, st)
-ok("B is told they are 1st of 2", tender_for(B_K, ot.id)["standing"] == {"position": 1, "of": 2})
+ok("A is told they are 2nd of 2", st["position"] == 2 and st["of"] == 2, st)
+ok("and 2nd of 2 on the one line", st["lines"] == {line: {"position": 2, "of": 2}}, st)
+b_st = tender_for(B_K, ot.id)["standing"]
+ok("B is told they are 1st of 2", b_st["position"] == 1 and b_st["of"] == 2, b_st)
 a_view = [b for b in boot(A_K)["bids"] if b["tenderId"] == ot.id]
 ok("A sees only their own bid", len(a_view) == 1 and a_view[0]["supplierId"] == A.id)
 code, _ = call("POST", f"/api/tenders/{ot.id}/bids/", A_K, {"decl": True, "lines": {line: 750}})
@@ -204,6 +206,13 @@ ok("offering less does not make a bid look cheaper than one that offers everythi
    comm_score(a_bid, both, qt) < comm_score(b_bid, both, qt),
    (comm_score(a_bid, both, qt), comm_score(b_bid, both, qt)))
 ok("so B is 1st on the open tender", tender_for(B_K, qt.id)["standing"]["position"] == 1)
+a_lines = tender_for(A_K, qt.id)["standing"]["lines"]
+b_lines = tender_for(B_K, qt.id)["standing"]["lines"]
+ok("line by line, A's cheaper cups rank 1st even for part of the line", a_lines.get(l1) == {"position": 1, "of": 2}, a_lines)
+ok("a line A does not supply gets no rank", l2 not in a_lines, a_lines)
+ok("B is 2nd on cups and the only bid on boxes",
+   b_lines == {l1: {"position": 2, "of": 2}, l2: {"position": 1, "of": 1}}, b_lines)
+ok("the ranks carry no prices", all(set(v) == {"position", "of"} for v in [*a_lines.values(), *b_lines.values()]))
 
 sealed = make({"deadline": now_ms() + 2 * DAY_MS, "lines": [{"desc": "Cups", "qty": 100, "unit": "box"}]})
 sl = sealed.lines[0]["id"]

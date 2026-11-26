@@ -17,6 +17,25 @@ import { Icon, SealMark } from "./icons";
 import { DUR, cue, useCountUp, useFlip, usePrev } from "./motion";
 import { ConfirmDialog, CountUp, LiveCountdown, RollNumber, Sparkline, TypeOut, tabKeys } from "./ui";
 
+/** 1st, 2nd, 3rd, 11th... */
+const ordinal = (n) => n + (n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th");
+
+/** Where a vendor's rate on one line stands on an open tender: "Best of 3",
+    "3rd of 3". Ranks only: the server never sends another vendor's price.
+    `now` says it is the bid already in, while a new one is being typed. */
+function LineRank({ r, now = false }) {
+  if (!r || !r.position) return null;
+  const best = r.position === 1;
+  return (
+    <span className={"rankchip" + (best ? " best" : "")}>
+      {best && <Icon n="check" s={11} />}
+      {now ? "Now " : ""}
+      {best ? (r.of === 1 ? (now ? "the only bid" : "Only bid so far") : `${now ? "best" : "Best"} of ${r.of}`)
+        : `${ordinal(r.position)} of ${r.of}`}
+    </span>
+  );
+}
+
 /** A unit counted: "2,500 litres", "1 litre", "800 kg", "3 boxes". */
 const unitWord = (u, n) => (n === 1 || /^(g|kg|ml|km)$/.test(u) || /s$/.test(u) ? u
   : /(x|ch|sh)$/.test(u) ? u + "es" : u + "s");
@@ -1025,13 +1044,18 @@ function BidRoomFor({ api, t }) {
   };
   const startRevising = () => {
     if (!myBid) return;
-    setPrices(Object.fromEntries(Object.entries(myBid.lines || {}).map(([k, v]) => [k, String(v)])));
+    setPrices(Object.fromEntries(Object.entries(myBid.lines || {}).map(([k, v]) => [k, tidy(String(v))])));
     setQtys(qtysFrom(myBid.qtys));
     setForm({ amount: myBid.amount != null && !hasLines ? String(myBid.amount) : "", decl: false });
     setRevising(true);
+    /* straight to the rates, which is what a rebid is for */
+    setTimeout(() => document.getElementById("sb-price")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
   };
   const standing = t.standing;
-  const ord = (n) => n + (n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th");
+  const ord = ordinal;
+  /* Lines where another vendor's rate is lower: the ones worth sharpening. */
+  const behind = hasLines && standing && standing.lines
+    ? t.lines.filter((l) => standing.lines[l.id] && standing.lines[l.id].position > 1) : [];
   const ask = async () => {
     if (!q.trim()) return;
     const ok = await act.askClar(t.id, q.trim());
@@ -1177,18 +1201,42 @@ function BidRoomFor({ api, t }) {
         </div>
       )}
       {isOpen && myBid && standing && standing.position && (
+        /* Where the vendor stands, overall and line by line, so they can see
+           which rates to cut before the close. Ranks only, never prices. */
         <div className="card" style={{ marginBottom: 14 }}>
-          <div className="cbody" style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
-            <div style={{ fontSize: 34, fontWeight: 700, lineHeight: 1 }} className="mono">{ord(standing.position)}</div>
-            <div style={{ flex: 1, minWidth: 200 }}>
-              <b>{standing.position === 1 ? `Your price is the best of ${standing.of} so far.` : `Your price is ${ord(standing.position)} of ${standing.of}.`}</b>
-              <div className="muted" style={{ fontSize: 12.5, marginTop: 4 }}>
-                Based on price only. {standing.position === 1 ? "Another vendor can still overtake you before the closing time." : "Lower your rates to move up."}
-                {" "}You never see other vendors' prices or names, and they never see yours.
+          <div className="cbody">
+            <div className="standtop">
+              <div className={"standpos mono" + (standing.position === 1 ? " best" : "")}>{ord(standing.position)}</div>
+              <div style={{ flex: 1, minWidth: 200 }}>
+                <b>{standing.position === 1 ? `Your bid is the best of ${standing.of} so far.` : `Your bid is ${ord(standing.position)} of ${standing.of} overall.`}</b>
+                <div className="muted" style={{ fontSize: 12.5, marginTop: 4 }}>
+                  Based on price only. {standing.position === 1 && !behind.length ? "Another vendor can still overtake you before the closing time."
+                    : behind.length ? `You are behind on ${behind.length} ${behind.length === 1 ? "line" : "lines"}: lower ${behind.length === 1 ? "that rate" : "those rates"} to move up.`
+                    : "Lower your rates to move up."}
+                  {" "}You never see other vendors' prices or names, and they never see yours.
+                </div>
               </div>
+              {st === "published" && !revising && myBid.review !== "rejected" && (
+                <button className="btn pri" onClick={startRevising}><Icon n="refresh" s={14} />Change my bid</button>
+              )}
             </div>
-            {st === "published" && !revising && myBid.review !== "rejected" && (
-              <button className="btn pri" onClick={startRevising}>Change my bid</button>
+            {hasLines && t.lines.length > 1 && standing.lines && (
+              <div className="standlines">
+                <div className="standhead">Line by line</div>
+                <div>
+                  {t.lines.map((l) => {
+                    const r = standing.lines[l.id];
+                    const rate = (myBid.lines || {})[l.id];
+                    return (
+                      <div key={l.id} className={"standline" + (r && r.position > 1 ? " behind" : "")}>
+                        <LineLabel line={l} />
+                        <span className="money standrate">{r && rate ? `${fmtMoney(rate)} / ${l.unit}` : "not offered"}</span>
+                        {r ? <LineRank r={r} /> : <span className="faint" aria-hidden="true">-</span>}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
             )}
           </div>
         </div>
@@ -1309,6 +1357,7 @@ function BidRoomFor({ api, t }) {
                         <div className="biddesc">
                           <LineLabel line={l} />
                           <span className="bidask">{units(l.qty)} asked for</span>
+                          {isOpen && revising && standing && standing.lines && <LineRank r={standing.lines[l.id]} now />}
                         </div>
                         <div className={"moneyin" + (off ? " dis" : "")}>
                           <span className="cur" aria-hidden="true">₦</span>

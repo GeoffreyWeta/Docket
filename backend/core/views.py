@@ -37,7 +37,7 @@ from .util import (record_event, seal_bytes, seal_json, unseal_bytes,
                    unseal_json, verify_chain)
 from .util import (AWARD_METHODS, abnormally_low, award_letter, award_options, comm_score, eff_status,
                    fmt_compact, fmt_date_ms, fmt_money, line_name, lines_ceiling, lines_over_max,
-                   now_ms, partial_lines, price_positions, regret_letter, rid,
+                   now_ms, offered, partial_lines, price_positions, regret_letter, rid,
                    tech_score, total_score, variance_flags)
 
 
@@ -301,7 +301,8 @@ def participation_view(x):
 
 def open_standing(t, supplier_id):
     """Where this vendor's price stands on an open tender: their position and
-    how many bids are in. Never anyone else's price or name."""
+    how many bids are in, overall and on each line they supply. Never anyone
+    else's price or name."""
     rnd = t.active_round() or t.latest_round()
     bids = list(Bid.objects.filter(tender=t, round=rnd))
     mine = next((b for b in bids if b.supplier_id == supplier_id), None)
@@ -310,7 +311,25 @@ def open_standing(t, supplier_id):
     if mine.review in ("held", "rejected"):
         return {"review": mine.review}
     ranked = [b for b in bids if b.counts and b.amount is not None]
-    return {"position": price_positions(ranked, t).get(mine.id), "of": len(ranked)}
+    return {"position": price_positions(ranked, t).get(mine.id), "of": len(ranked),
+            "lines": line_positions(t, ranked, mine)}
+
+
+def line_positions(t, bids, mine):
+    """{line id: {position, of}} for each line this bid offers: its unit rate
+    against the rates of the other bids offering that line, lowest first, a
+    tie going to whoever bid first. A vendor told only the overall position
+    cannot see which lines to sharpen; told this, they can, without learning
+    anybody's price."""
+    out = {}
+    for l in t.lines or []:
+        rates = [(int((b.lines or {}).get(l["id"]) or 0), b.submitted_at or 0, b.id) for b in bids
+                 if int((b.lines or {}).get(l["id"]) or 0) > 0 and offered(b, l) > 0]
+        rates.sort()
+        at = next((i for i, r in enumerate(rates) if r[2] == mine.id), None)
+        if at is not None:
+            out[l["id"]] = {"position": at + 1, "of": len(rates)}
+    return out
 
 
 GATE_WORDS = {"nda": "sign the non-disclosure agreement", "payment": "accept the payment terms"}
