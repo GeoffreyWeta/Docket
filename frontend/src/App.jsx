@@ -387,6 +387,8 @@ const SCREEN_TITLES = {
    which had never heard of the token. Point this tab at the demo, drop the
    prefix and route the rest as usual. Bare /demo is still the persona page. */
 const DEMO_PREFIX = "/demo";
+/* Public screens a signed-in browser can still be sent to, and must keep. */
+const KEEP_OPEN = new Set(["forgot", "reset", "verify", "invite", "register", "claim"]);
 const TOKEN_PARAMS = ["register", "vtoken", "itoken", "rtoken"];
 function demoLinkInUrl() {
   const path = window.location.pathname.replace(/\/+$/, "").toLowerCase();
@@ -433,9 +435,14 @@ function publicScreenFromUrl() {
   /* `?register=` carries a claim token from the registration drive, or the bare
      flag "1" from the older single-vendor invite. A token means the vendor is
      already on the register and is claiming that record; the flag means an
-     ordinary sign-up. Telling them apart on length keeps the old links working. */
+     ordinary sign-up. Telling them apart on length keeps the old links working.
+     `next` is the page the invitation was about (a bid room, an auction):
+     where the one-click registration lands. Only a workspace address. */
   const reg = q.get("register");
-  if (reg && reg.length > 8) return { name: "claim", token: reg };
+  const after = q.get("next");
+  if (reg && reg.length > 8) {
+    return { name: "claim", token: reg, next: after && after.startsWith(APP + "/") ? after : null };
+  }
   if (reg) return { name: "register" };
   return null;
 }
@@ -474,6 +481,9 @@ function RequiredPasswordChange({onDone, onLogout}) {
 
 export default function App() {
   const [screen, setScreen] = useState(publicScreenFromUrl);
+  /* Read by the boot below, which runs once per sign-in, not per screen. */
+  const screenNow = useRef(screen);
+  screenNow.current = screen;
   const [token, setToken] = useState(getToken);
   const [mustChangePassword, setMustChangePassword] = useState(false);
   /* The site's look, chosen once in the administration console, applies to
@@ -694,6 +704,11 @@ export default function App() {
       if (d) {
         const destination = landingRoute(d.me);
         setRoute(destination);
+        /* A page somebody opened on purpose stays open: a reset, verify or
+           invitation link, or "forgot password", opened in a browser that is
+           already signed in. Swapping it for the dashboard the moment the
+           workspace loaded took it away mid-sentence. */
+        if (KEEP_OPEN.has(screenNow.current?.name)) return;
         window.history.replaceState({}, "", routeToPath(destination));
         setScreen(null);
         if (!localStorage.getItem(seenKey(getUsername()))) {
@@ -746,8 +761,11 @@ export default function App() {
 
   if (screen) {
     if (screen.name === "register") return <RegisterVendor onDone={toSignin} />;
-    if (screen.name === "claim") return <ClaimVendor token={screen.token} onDone={toSignin}
-        onLoggedIn={(res, username) => { storeAuth(res.token, username); toLogin(); setToken(res.token); }} />;
+    if (screen.name === "claim") return <ClaimVendor token={screen.token} next={screen.next} onDone={toSignin}
+        onLoggedIn={(res, username) => {
+          if (screen.next) keepNext(screen.next);
+          storeAuth(res.token, username); toLogin(); setToken(res.token);
+        }} />;
     if (screen.name === "verify") return <VerifyVendor token={screen.token} onDone={toSignin} />;
     if (screen.name === "invite") return <AcceptInvite token={screen.token} onDone={toSignin} />;
     if (screen.name === "reset") return <ResetPassword token={screen.token} onDone={toSignin} />;

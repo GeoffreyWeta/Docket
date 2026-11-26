@@ -33,8 +33,8 @@ import logging
 
 from django.conf import settings
 from django.core.mail import get_connection
-from django.core.mail.message import EmailMessage
 
+from .mail_format import compose
 from .models import ActionToken, Profile, Supplier, TaskMark
 from .util import now_ms, rid
 
@@ -204,26 +204,28 @@ def is_running():
 # ------------------------------------------------------------------- the send
 
 def _message(supplier, token, base_url, org):
+    """Subject and body. The greeting, the button, the sign-off and the
+    "[Org]" prefix are mail_format's, the same as every other email."""
     link = f"{base_url}/?register={token}"
-    # The company name is added once, as the "[Org]" prefix in send_batch.
     subject = "Register as a supplier on DOCKET"
     body = (
-        f"Dear {supplier.contact_person or supplier.name},\n\n"
         f"{org} now runs its tendering through DOCKET, a sealed-bid procurement "
         f"system. Your company is already on our vendor register"
         + (f" (code {supplier.code})" if supplier.code else "")
         + ".\n\n"
-        f"To be invited to tenders you need an account. Registering takes a few "
-        f"minutes and lets you keep your compliance documents current, receive "
-        f"invitations, ask questions during a tender, and submit sealed bids:\n\n"
-        f"    {link}\n\n"
-        f"This link is for {supplier.name} and can be used once.\n\n"
-        f"If you believe you received this in error, ignore it - no account is "
-        f"created until you complete registration.\n\n"
-        f"{org} Procurement"
+        f"To be invited to tenders you need an account. The button below registers "
+        f"{supplier.name} in one click. You can then keep your compliance documents "
+        f"current, receive invitations, ask questions during a tender, and submit "
+        f"sealed bids.\n\n"
+        f"{link}\n\n"
+        f"This link is for {supplier.name} only.\n\n"
+        f"If you believe you received this in error, ignore it: no account is "
+        f"created unless the link is opened."
     )
     return subject, body
 
+
+# ------------------------------------------------------------------- the batch
 
 def send_batch(base_url, org, limit=BATCH):
     """Send up to `limit` invitations. Returns (sent, failed).
@@ -262,9 +264,7 @@ def send_batch(base_url, org, limit=BATCH):
                 token=rid("vi") + rid("vi"), kind=TOKEN_KIND, email=addr,
                 payload={"supplierId": s.id, "campaign": True}, created=now_ms())
             subject, body = _message(s, tok.token, base_url, org)
-            msg = EmailMessage(f"[{org}] {subject}", body,
-                               settings.DEFAULT_FROM_EMAIL, [addr], connection=conn,
-                               reply_to=settings.EMAIL_REPLY_TO)
+            msg = compose(addr, subject, body, name=s.contact_person or s.name, connection=conn)
             msg.send(fail_silently=False)
             Supplier.objects.filter(pk=s.id).update(
                 invited_at=now_ms(), invite_count=s.invite_count + 1, invite_error="")

@@ -227,8 +227,10 @@ ok("the registration drive counts it as real mail", campaign.is_live())
 settings.DEFAULT_FROM_EMAIL, settings.EMAIL_REPLY_TO = FROM, []
 ms, clock = fresh()
 _mail("vendor@x.ng", "Welcome", "hello")
-ok("an ordinary DOCKET email goes out through Graph",
-   len(ms.posts) == 1 and ms.posts[0]["json"]["message"]["subject"] == "[DOCKET] Welcome"
+from core.util import org_name  # noqa: E402
+ok("an ordinary DOCKET email goes out through Graph, in the shared layout",
+   len(ms.posts) == 1 and ms.posts[0]["json"]["message"]["subject"] == f"[{org_name()}] Welcome"
+   and ms.posts[0]["json"]["message"]["body"]["contentType"] == "HTML"
    and ms.posts[0]["json"]["message"]["toRecipients"][0]["emailAddress"]["address"] == "vendor@x.ng",
    ms.posts)
 settings.EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"

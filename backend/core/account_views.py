@@ -9,7 +9,6 @@ import secrets
 
 from django.conf import settings
 from django.contrib.auth.models import User
-from django.core.mail import EmailMessage
 from django.db import transaction
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
@@ -39,13 +38,16 @@ def _body(request):
         return {}
 
 
-def _mail(to, subject, body):
+def _mail(to, subject, body, name=None, action=None):
     """Send one message. True when it went, False when it did not. A broken
     mail setup must never break the flow that called it, but the caller has to
-    know, so it can tell the person who pressed the button."""
+    know, so it can tell the person who pressed the button.
+
+    In the shared layout (mail_format.py): a link on its own line in `body`
+    becomes a button; `name` is who "Hello ..." greets."""
+    from .mail_format import compose
     try:
-        EmailMessage(f"[DOCKET] {subject}", body, settings.DEFAULT_FROM_EMAIL, [to],
-                     reply_to=settings.EMAIL_REPLY_TO).send(fail_silently=False)
+        compose(to, subject, body, name=name, action=action).send(fail_silently=False)
         return True
     except Exception:
         logging.getLogger("docket.mail").exception("Could not send %r to %s", subject, to)
@@ -207,27 +209,41 @@ def claim_vendor(request):
     attaches to the row the buyer already has: same id, same NAV code, same
     history, same category.
 
-    GET  resolves a token to what the register already knows, so the form can
-         show the vendor who they are registering as before they type anything.
-    POST sets the password and creates the login.
+    GET  resolves a token to what the register already knows, so the page can
+         show the vendor who they are registering as.
+    POST {auto: true} registers them in one click: the login is created and
+         they are signed in, no form. The link is the proof, as it is for a
+         password reset, so it keeps signing them in until they choose a
+         password (POST {password}), which spends it. Opening it twice, or a
+         mail scanner opening it first, therefore never locks the vendor out.
+    POST {password} with an email that already has a DOCKET login attaches the
+         vendor to that login, and needs that login's password, as before.
 
-    The token is single-use and carries the supplier id itself, so possession of
-    a link cannot be turned into a claim on a different company by editing a
-    form field: `supplierId` is read from the token, never from the body.
+    The token carries the supplier id itself, so possession of a link cannot
+    be turned into a claim on a different company by editing a form field:
+    `supplierId` is read from the token, never from the body.
     """
     token = str(request.GET.get("token") or _body(request).get("token", ""))
     t = ActionToken.objects.select_for_update().filter(pk=token, kind="vendor_claim",
                                    used_at__isnull=True).first()
     if not t or now_ms() - t.created > CAMPAIGN_TTL_MS:
-        return _err("This link is invalid or has expired. Ask your buyer contact "
-                    "to send a new invitation.", 410)
+        return _err("This link has expired or has already been used. If you chose a password, "
+                    "sign in with it; otherwise ask your buyer contact to send a new invitation.", 410)
     sup = Supplier.objects.select_for_update().filter(pk=t.payload.get("supplierId")).first()
     if not sup:
         return _err("The vendor record this link points at no longer exists.", 410)
+    email = (sup.contact_email or t.email or "").strip().lower()
+    holder = Profile.objects.filter(supplier=sup).select_related("user").first()
+    # The login this link made, still waiting for a password of its own.
+    made_here = (holder is not None and holder.user_id == t.payload.get("userId")
+                 and not holder.user.has_usable_password())
+    existing = None if made_here else (
+        User.objects.filter(username=email).select_related("profile").first())
 
     if request.method == "GET":
         return JsonResponse({"supplier": {
-            "existingAccount": User.objects.filter(username=(sup.contact_email or t.email).strip().lower()).exists(),
+            "existingAccount": existing is not None,
+            "returning": made_here,
             "name": sup.name, "code": sup.code, "category": sup.category,
             "subcategory": sup.subcategory, "location": sup.location,
             "email": sup.contact_email, "contactPerson": sup.contact_person,
@@ -235,40 +251,75 @@ def claim_vendor(request):
     if request.method != "POST":
         return _err("Method not allowed", 405)
 
+    from .auth_views import _issue
     b = _body(request)
     pw = str(b.get("password", ""))
-    if len(pw) < 8:
-        return _err("Password must be at least 8 characters.")
-    email = (sup.contact_email or t.email or "").strip().lower()
+
+    if made_here:
+        user = holder.user
+        if not pw:
+            # Back through the same link: signed in again.
+            return JsonResponse({**_issue(user), "returning": True})
+        if len(pw) < 8:
+            return _err("Password must be at least 8 characters.")
+        user.set_password(pw)
+        user.save(update_fields=["password"])
+        t.used_at = now_ms()
+        t.save(update_fields=["used_at"])
+        record_event(actor=sup.name, role="supplier", action="Vendor chose a password",
+                     detail="The one-click invitation link is spent; they sign in with the password now.")
+        return JsonResponse({"ok": True, "passwordSet": True})
+
     if not EMAIL_RE.match(email):
         return _err("The register holds no usable email address for this company.")
-    existing = User.objects.filter(username=email).select_related("profile").first()
-    if existing:
-        from .auth_views import _locked, _fail
-        if _locked(email):
-            return _err("Too many failed attempts. Try again in 15 minutes.", 429)
-        if not existing.is_active or not existing.check_password(pw):
-            _fail(email)
-            return _err("Enter your existing DOCKET password to join as a bidder.", 401)
-        if not hasattr(existing, "profile") or existing.profile.supplier_id:
-            return _err("This account already has a bidder identity, or cannot join this event.", 409)
-    if Profile.objects.filter(supplier=sup).exists():
-        return _err("This company already has an account.", 409)
+    if holder is not None:
+        return _err("This company already has an account. Sign in instead.", 409)
 
+    if b.get("auto") is True:
+        if existing:
+            return _err("This email already has a DOCKET login. Enter its password to join "
+                        "as a bidder.", 409)
+        user = User.objects.create_user(username=email, email=email, password=None)
+        Profile.objects.create(user=user, supplier=sup)
+        t.payload = {**(t.payload or {}), "userId": user.id}
+        t.save(update_fields=["payload"])
+        _claimed(sup, email, one_click_link=_link(request, "register", t.token))
+        return JsonResponse({**_issue(user), "claimed": True})
+
+    if not existing:
+        # A password with the claim, the way the page worked before one click:
+        # still accepted, so an open page or another caller keeps working.
+        if len(pw) < 8:
+            return _err("Password must be at least 8 characters.")
+        t.used_at = now_ms()
+        t.save(update_fields=["used_at"])
+        user = User.objects.create_user(username=email, email=email, password=pw)
+        Profile.objects.create(user=user, supplier=sup)
+        _claimed(sup, email)
+        return JsonResponse({"ok": True})
+
+    # An email that already has a login: the vendor joins it, with its password.
+    from .auth_views import _locked, _fail
+    if _locked(email):
+        return _err("Too many failed attempts. Try again in 15 minutes.", 429)
+    if not existing.is_active or not existing.check_password(pw):
+        _fail(email)
+        return _err("Enter your existing DOCKET password to join as a bidder.", 401)
+    if not hasattr(existing, "profile") or existing.profile.supplier_id:
+        return _err("This account already has a bidder identity, or cannot join this event.", 409)
     # Only now is the token spent: a validation failure above must not burn the
-    # vendor's one link and leave them unable to try again.
+    # vendor's link and leave them unable to try again.
     t.used_at = now_ms()
     t.save(update_fields=["used_at"])
+    existing.profile.supplier = sup
+    existing.profile.save(update_fields=["supplier"])
+    _claimed(sup, email)
+    return JsonResponse({"ok": True})
 
-    if existing:
-        user = existing
-        user.profile.supplier = sup
-        user.profile.save(update_fields=["supplier"])
-    else:
-        user = User.objects.create_user(username=email, email=email, password=None)
-        user.set_password(pw)
-        user.save()
-        Profile.objects.create(user=user, supplier=sup)
+
+def _claimed(sup, email, one_click_link=None):
+    """What follows a vendor taking up their place on the register, however
+    they did it: the record, the welcome, and procurement told."""
     # `registered_at` is when they actually claimed the account. The import may
     # have set it from the register's own NAV date; this is the truer fact.
     # A company a buyer typed in is not on the register yet, and claiming a
@@ -278,17 +329,26 @@ def claim_vendor(request):
                                                   source=sup.source or "invite")
     else:
         Supplier.objects.filter(pk=sup.id).update(source=sup.source or "invite")
-    _mail(email, "Registration complete",
-          f"Your account for {sup.name} is active and you can sign in now.\n\n"
-          f"You were already on the register; verification is what is still outstanding, "
-          f"and it does not stop you being invited to bid.")
+    if one_click_link:
+        _mail(email, "You're registered as a vendor",
+              f"{sup.name} is now registered as a vendor and you are signed in.\n\n"
+              f"Until you choose a password, the button below signs you in again. You can "
+              f"choose one on the page it opens.\n\n"
+              f"Verification of your company is still outstanding; it does not stop you "
+              f"being invited to bid.",
+              name=sup.contact_person or sup.name, action=("Sign in to DOCKET", one_click_link))
+    else:
+        _mail(email, "Registration complete",
+              f"Your account for {sup.name} is active and you can sign in now.\n\n"
+              f"Verification of your company is still outstanding; it does not stop you "
+              f"being invited to bid.",
+              name=sup.contact_person or sup.name)
     record_event(actor=sup.name, role="supplier", action="Vendor claimed register account",
-                 detail="Registered from a registration-drive invitation against an "
-                        "existing register record.")
+                 detail="Registered from an invitation link against an existing register record"
+                        + (" in one click." if one_click_link else "."))
     notify_perm("supplier.prequalify", f"Vendor registered: {sup.name}",
-                f"{sup.name} completed registration from the register drive. They are on "
+                f"{sup.name} registered from their invitation link. They are on "
                 f"the register already; prequalification is what is still outstanding.")
-    return JsonResponse({"ok": True})
 
 
 @csrf_exempt

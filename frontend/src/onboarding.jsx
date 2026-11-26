@@ -3,7 +3,7 @@
 import React, { useEffect, useRef, useState } from "react";
 
 import {
-  acceptInvite, claimVendor, forgotPassword, inDemo, lookupClaim, raw, registerVendor,
+  acceptInvite, claimVendor, claimVendorNow, forgotPassword, lookupClaim, raw, registerVendor,
   resetPassword, storeAuth, verifyVendor,
 } from "./api";
 import { CategorySelect, LocationSelect } from "./fields";
@@ -18,6 +18,15 @@ const CLAIM_CSS = `
 .claimname{font-size:16px;font-weight:600;color:var(--ink);line-height:1.3}
 .claimmeta{display:flex;gap:7px;align-items:center;flex-wrap:wrap;margin-top:8px;font-size:11.5px}
 .claimnote{font-size:12.5px;color:var(--muted);line-height:1.6;margin-top:11px}
+.claimok{display:flex;gap:10px;align-items:flex-start;font-size:13.5px;line-height:1.55;color:var(--ink);
+  background:var(--green-tint,#e8f5ee);border:1px solid var(--green-ring,#bfe3cf);border-radius:10px;
+  padding:12px 14px;margin-bottom:14px}
+.claimtick{flex:none;width:20px;height:20px;border-radius:50%;background:var(--green-2,#1a7f4b);position:relative;margin-top:1px}
+.claimtick::after{content:"";position:absolute;left:7px;top:4px;width:5px;height:9px;border:solid #fff;
+  border-width:0 2px 2px 0;transform:rotate(45deg)}
+.claimgo{width:100%;justify-content:center}
+.claimpw{margin-top:22px;padding-top:18px;border-top:1px solid var(--line)}
+.claimpwhead{font-size:14px;font-weight:600;color:var(--ink)}
 `;
 
 /* STUDIO_CSS travels with every self-assembled stylesheet.
@@ -130,49 +139,87 @@ export function VerifyVendor({ token, onDone }) {
 
 /* Claiming an account against a vendor record that already exists.
 
-   A vendor arriving from the registration drive must not be shown the ordinary
-   sign-up form: they would type their company name again and create a second
-   record for a company the buyer already has on the register. At the scale a
-   drive runs at, that is not an edge case - it is over a thousand duplicates.
+   A vendor arriving from an invitation must not be shown the ordinary sign-up
+   form: they would type their company name again and create a second record
+   for a company the buyer already has on the register. At the scale a drive
+   runs at, that is not an edge case - it is over a thousand duplicates.
 
-   So this screen tells them who they are before it asks for anything. The only
-   field is a password: the company, the email and the vendor code all come from
-   the register, and the token is what proves the claim. */
-export function ClaimVendor({ token, onDone, onLoggedIn }) {
+   ONE CLICK. Opening the link is the registration. The company, the email and
+   the vendor code all come from the register and the token proves the claim,
+   so there is nothing left to ask: the page registers them, signs them in and
+   then offers a password for next time without requiring one. Until they
+   choose one, the same link signs them in again.
+
+   Only an email that already has a DOCKET login still sees a form, asking for
+   that login's own password, because the vendor joins an account somebody
+   already uses. */
+export function ClaimVendor({ token, next, onDone, onLoggedIn }) {
   const [sup, setSup] = useState(null);
+  const [session, setSession] = useState(null);   // the sign-in the click produced
   const [pw, setPw] = useState("");
   const [pw2, setPw2] = useState("");
   const [msg, setMsg] = useState("");
-  const [state, setState] = useState("loading");   // loading | form | done | bad
+  const [state, setState] = useState("loading");   // loading | in | form | done | bad
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    lookupClaim(token)
-      .then((r) => { setSup(r.supplier); setState("form"); })
-      .catch((e) => { setMsg(e.message); setState("bad"); });
+    let live = true;
+    (async () => {
+      try {
+        const r = await lookupClaim(token);
+        if (!live) return;
+        setSup(r.supplier);
+        if (r.supplier.existingAccount) { setState("form"); return; }
+        const res = await claimVendorNow(token);
+        if (!live) return;
+        setSession(res);
+        setState("in");
+      } catch (e) {
+        if (live) { setMsg(e.message); setState("bad"); }
+      }
+    })();
+    return () => { live = false; };
   }, [token]);
 
-  const submit = async () => {
+  const enter = () => onLoggedIn(session, sup.email);
+
+  const savePassword = async () => {
     if (pw !== pw2) { setMsg("The two passwords don't match."); return; }
     setBusy(true); setMsg("");
     try {
       await claimVendor(token, pw);
-      /* A newly claimed account uses its password, including in the demo.
-         Passwordless access is reserved for the prepared demo personas. */
-      if (inDemo() && onLoggedIn && sup && sup.email) {
-        try {
-          const res = await raw("/auth/login/", {method:"POST", body:{username:sup.email,password:pw,asBidder:true}});
-          onLoggedIn(res, sup.email);
-          return;
-        } catch (e) { /* fall through to the done screen */ }
-      }
-      setState("done");
+      enter();
+    } catch (e) { setMsg(e.message); setBusy(false); }
+  };
+
+  /* An existing DOCKET login joining as this vendor: its own password. */
+  const joinExisting = async () => {
+    setBusy(true); setMsg("");
+    try {
+      await claimVendor(token, pw);
+      try {
+        const res = await raw("/auth/login/", { method: "POST", body: { username: sup.email, password: pw, asBidder: true } });
+        onLoggedIn(res, sup.email);
+        return;
+      } catch (e) { setState("done"); }
     } catch (e) { setMsg(e.message); }
     setBusy(false);
   };
 
+  const company = sup && (
+    <div className="claimcard">
+      <div className="claimname">{sup.name}</div>
+      <div className="claimmeta">
+        {sup.code ? <span className="chip">Vendor code {sup.code}</span> : null}
+        {sup.category ? <span className="chip">{sup.category}</span> : null}
+        {sup.subcategory ? <span className="chip">{sup.subcategory}</span> : null}
+        {sup.location ? <span className="faint">{sup.location}</span> : null}
+      </div>
+    </div>
+  );
+
   if (state === "loading") {
-    return <Shell title="Checking your invitation…" sub="vendor registration" />;
+    return <Shell title="Registering you…" sub="vendor registration" />;
   }
   if (state === "bad") {
     return (
@@ -184,55 +231,66 @@ export function ClaimVendor({ token, onDone, onLoggedIn }) {
   }
   if (state === "done") {
     return (
-      <Shell title="You're registered" sub="bidder account">
+      <Shell title="You're registered" sub="vendor account">
+        {company}
         <p style={{ fontSize: 13.5, lineHeight: 1.6 }}>
-          <b>{sup.name}</b> now has a DOCKET account. Sign in with <b>{sup.email}</b>, then
-          open your auction invitations. Individuals and companies can bid; read each event's
-          terms before accepting them. Company compliance documents are required only where the organiser asks for them.
+          Sign in with <b>{sup.email}</b> and choose "Sign in as an invited bidder" to bid.
         </p>
         <button className="btn pri" onClick={onDone}>Sign in</button>
       </Shell>
     );
   }
 
-  return (
-    <Shell title="Claim your account" sub="bidder account">
-      {/* Naming the record they are claiming, before anything is typed. */}
-      <div className="claimcard">
-        <div className="claimname">{sup.name}</div>
-        <div className="claimmeta">
-          {sup.code ? <span className="chip">Vendor code {sup.code}</span> : null}
-          <span className="chip">{sup.category}</span>
-          {sup.subcategory ? <span className="chip">{sup.subcategory}</span> : null}
-          {sup.location ? <span className="faint">{sup.location}</span> : null}
+  if (state === "in") {
+    const go = next ? "Open the invitation" : "Go to my vendor portal";
+    return (
+      <Shell title="You're registered" sub="vendor account">
+        <div className="claimok" role="status">
+          <span className="claimtick" aria-hidden="true" />
+          <span><b>{sup.name}</b> is now a vendor, and you're signed in as <b>{sup.email}</b>.</span>
         </div>
-        <div className="claimnote">
-          You're already on the register. Setting a password here attaches a login to that
-          existing record - nothing is duplicated, and your vendor code and history stay
-          as they are.
-        </div>
-      </div>
+        {company}
+        <button className="btn pri claimgo" onClick={enter} disabled={busy}>{go}</button>
 
-      <Field id="cv-email" label="Your sign-in email">
-        <input id="cv-email" className="in" type="email" autoComplete="username" value={sup.email} disabled readOnly />
-      </Field>
-      <div className="hint" style={{ marginTop: -8, marginBottom: 12 }}>
-        This is the address the register holds for you. If it's wrong, reply to the
-        invitation and ask the buyer to correct it before you register.
-      </div>
-      {sup.existingAccount && <p className="hint">You already have a DOCKET account. Enter your existing password below; it will stay unchanged. After registration, select “Sign in as an invited bidder” to bid separately from your workplace role.</p>}
-      <Field id="cv-pw" label={sup.existingAccount ? "Your existing DOCKET password" : "Choose a password"}>
-        <input id="cv-pw" className="in" type="password" autoComplete="new-password" value={pw}
-               placeholder="At least 8 characters" onChange={(e) => setPw(e.target.value)} />
-      </Field>
-      <Field id="cv-pw2" label="Confirm it">
-        <input id="cv-pw2" className="in" type="password" autoComplete="new-password" value={pw2}
-               onChange={(e) => setPw2(e.target.value)}
-               onKeyDown={(e) => { if (e.key === "Enter" && pw.length >= 8) submit(); }} />
+        <div className="claimpw">
+          <div className="claimpwhead">Choose a password for next time <span className="faint">(optional)</span></div>
+          <div className="hint" style={{ marginTop: 2, marginBottom: 12 }}>
+            Until you do, the link in your email signs you in.
+          </div>
+          <Field id="cv-pw" label="Password">
+            <input id="cv-pw" className="in" type="password" autoComplete="new-password" value={pw}
+                   placeholder="At least 8 characters" onChange={(e) => setPw(e.target.value)} />
+          </Field>
+          <Field id="cv-pw2" label="Confirm it">
+            <input id="cv-pw2" className="in" type="password" autoComplete="new-password" value={pw2}
+                   onChange={(e) => setPw2(e.target.value)}
+                   onKeyDown={(e) => { if (e.key === "Enter" && pw.length >= 8) savePassword(); }} />
+          </Field>
+          {msg && <div className="notice warn" style={{ marginBottom: 12 }}>{msg}</div>}
+          <button className="btn" onClick={savePassword} disabled={pw.length < 8 || busy}>
+            {busy ? "Saving…" : "Save password and continue"}
+          </button>
+        </div>
+      </Shell>
+    );
+  }
+
+  return (
+    <Shell title="Join as a vendor" sub="vendor account">
+      {company}
+      <p className="hint" style={{ marginTop: 0 }}>
+        <b>{sup.email}</b> already has a DOCKET login. Enter its password to add {sup.name} to it;
+        the password stays the same. Afterwards, choose "Sign in as an invited bidder" to bid
+        separately from your workplace role.
+      </p>
+      <Field id="cv-pw" label="Your existing DOCKET password">
+        <input id="cv-pw" className="in" type="password" autoComplete="current-password" value={pw}
+               onChange={(e) => setPw(e.target.value)}
+               onKeyDown={(e) => { if (e.key === "Enter" && pw) joinExisting(); }} />
       </Field>
       {msg && <div className="notice warn" style={{ marginBottom: 12 }}>{msg}</div>}
-      <button className="btn pri" onClick={submit} disabled={pw.length < 8 || busy}>
-        {busy ? "Creating your account…" : "Create my account"}
+      <button className="btn pri" onClick={joinExisting} disabled={!pw || busy}>
+        {busy ? "Joining…" : "Join as a vendor"}
       </button>
       <button className="btn" style={{ marginLeft: 8 }} onClick={onDone}>Cancel</button>
     </Shell>

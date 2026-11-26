@@ -227,6 +227,9 @@ export const verifyVendor = (token) => raw("/register/verify/", { method: "POST"
    second one for a company already on the register. */
 export const lookupClaim = (token) => raw(`/register/claim/?token=${encodeURIComponent(token)}`);
 export const claimVendor = (token, password) => raw("/register/claim/", { method: "POST", body: { token, password } });
+/* One click: opening the link registers the company and signs them in. The
+   same link signs them in again until they choose a password. */
+export const claimVendorNow = (token) => raw("/register/claim/", { method: "POST", body: { token, auto: true } });
 export const acceptInvite = (b) => raw("/register/accept_invite/", { method: "POST", body: b });
 /* first-run setup: open only while the workspace has no buyer accounts (or in
    demo), and gated behind an access code issued out of band. The code is
