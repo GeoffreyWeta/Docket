@@ -5,8 +5,8 @@
    cards sitting border to border were found to be one case of a wider habit:
    .card carries no margin, so every screen has to space its own cards.
 
-   It signs in as each demo persona, opens each screen and every tab on it at
-   three widths, and reports:
+   It opens the signed-out pages, then signs in as each demo persona and opens
+   each screen and every tab on it, at three widths, and reports:
      stacked / side  two boxes, neither inside the other, under 6px apart
      overlap         two boxes on top of each other
      nested          a bordered box flush against the inside edge of another,
@@ -32,6 +32,9 @@ const TENDERS = ["t1", "t2", "t3", "t4", "t5", "t6"];
 const BUYER_PAGES = ["dashboard", "tenders", "auctions", "new", "suppliers", "team", "analytics", "finance",
   "scorecards", "audit", "approvals", "evals", ...TENDERS.map((t) => "tender/" + t), "tender/th-2026-006",
   "auction/a1", "auction/asaledemo"];
+// Signed out: the front page and the forms a visitor sees before an account.
+const SIGNED_OUT = "signedout";
+const PUBLIC_PAGES = ["", "signin", "demo", "forgot", "register"];
 const VENDOR_PAGES = ["portal", ...TENDERS.map((t) => "bidroom/" + t), "auction/a1", "auction/asaledemo"];
 const WIDTHS = [[1440, 900], [1024, 768], [390, 844]];
 const TOO_CLOSE = 6;
@@ -61,6 +64,11 @@ const scan = (TOO_CLOSE) => {
     const cs = getComputedStyle(el);
     const r = el.getBoundingClientRect();
     if (r.width < 100 || r.height < 28) continue;
+    // A rotated element's box is the rectangle around the tilted shape, so it
+    // "overlaps" neighbours the shape itself never reaches. The front page's
+    // tilted tender card with the flow pill tucked under it is the case.
+    const m = (cs.transform.match(/matrix\(([^)]+)\)/) || [])[1]?.split(",").map(Number);
+    if (m && (Math.abs(m[1]) > 0.01 || Math.abs(m[2]) > 0.01)) continue;
     const widths = ["Top", "Right", "Bottom", "Left"].map((s) => parseFloat(cs["border" + s + "Width"]));
     const color = cs.borderTopColor;
     const bordered = widths.every((w) => w >= 0.5) && color !== "transparent" && !/rgba\([^)]*,\s*0\)/.test(color);
@@ -141,16 +149,19 @@ const unchecked = [];
 const tokens = {};
 try {
   for (const [w, h] of WIDTHS) {
-    for (const user of [...BUYERS, ...VENDORS]) {
+    for (const user of [SIGNED_OUT, ...BUYERS, ...VENDORS]) {
       if (onlyUsers && !onlyUsers.includes(user)) continue;
-      tokens[user] ??= await login(user);
-      if (!tokens[user]) { console.log(`login failed: ${user}`); continue; }
-      for (const p of VENDORS.includes(user) ? VENDOR_PAGES : BUYER_PAGES) {
+      if (user !== SIGNED_OUT) {
+        tokens[user] ??= await login(user);
+        if (!tokens[user]) { console.log(`login failed: ${user}`); continue; }
+      }
+      const pages = user === SIGNED_OUT ? PUBLIC_PAGES : VENDORS.includes(user) ? VENDOR_PAGES : BUYER_PAGES;
+      for (const p of pages) {
         // A fresh context per screen: a tab that crashes (low memory does it)
         // costs one screen and one retry, not the rest of the run.
         for (let attempt = 0; attempt < 2; attempt++) {
           const ctx = await browser.newContext({ viewport: { width: w, height: h }, reducedMotion: "reduce" });
-          await ctx.addInitScript(({ t, u }) => {
+          if (tokens[user]) await ctx.addInitScript(({ t, u }) => {
             try {
               sessionStorage.setItem("docket_demo", "0");
               localStorage.setItem("docket.auth.main", JSON.stringify({ token: t, username: u }));
@@ -158,13 +169,13 @@ try {
           }, { t: tokens[user], u: user });
           const page = await ctx.newPage();
           try {
-            await page.goto(`${base}/app/${p}`);
+            await page.goto(user === SIGNED_OUT ? `${base}/${p}` : `${base}/app/${p}`);
             await page.waitForLoadState("networkidle", { timeout: 8000 }).catch(() => {});
             await page.waitForTimeout(500);
             // A screen that never drew has no boxes and so nothing "wrong" with
             // it. Count it as a failure, not a pass: a bundle rebuilt under a
             // running server 404s and every screen after that comes up empty.
-            const drawn = await page.evaluate(() => !!document.querySelector("#root h1, #root .card, #root main"));
+            const drawn = await page.evaluate(() => (document.querySelector("#root")?.innerText || "").trim().length > 40);
             if (!drawn) throw new Error("the screen did not draw");
             const guide = page.getByRole("dialog", { name: "Getting started guide" });
             if (await guide.count()) await guide.getByRole("button", { name: "Close", exact: true }).click().catch(() => {});
