@@ -227,8 +227,9 @@ def claim_vendor(request):
     t = ActionToken.objects.select_for_update().filter(pk=token, kind="vendor_claim",
                                    used_at__isnull=True).first()
     if not t or now_ms() - t.created > CAMPAIGN_TTL_MS:
-        return _err("This link has expired or has already been used. If you chose a password, "
-                    "sign in with it; otherwise ask your buyer contact to send a new invitation.", 410)
+        return _already_registered(token) or _err(
+            "This link has expired or has already been used. If you chose a password, "
+            "sign in with it; otherwise ask your buyer contact to send a new invitation.", 410)
     sup = Supplier.objects.select_for_update().filter(pk=t.payload.get("supplierId")).first()
     if not sup:
         return _err("The vendor record this link points at no longer exists.", 410)
@@ -315,6 +316,23 @@ def claim_vendor(request):
     existing.profile.save(update_fields=["supplier"])
     _claimed(sup, email)
     return JsonResponse({"ok": True})
+
+
+def _already_registered(token):
+    """A link spent because the vendor chose a password is not a broken link:
+    the company is registered and the person should sign in. The answer names
+    the sign-in email, which only the holder of that mailbox's link learns."""
+    t = (ActionToken.objects.filter(pk=token, kind="vendor_claim")
+         .exclude(used_at__isnull=True).first()) if token else None
+    sup = Supplier.objects.filter(pk=(t.payload or {}).get("supplierId")).first() if t else None
+    prof = Profile.objects.filter(supplier=sup).select_related("user").first() if sup else None
+    if not prof:
+        return None
+    return JsonResponse({
+        "error": f"{sup.name} is already registered. Sign in with {prof.user.username} "
+                 f"and the password you chose.",
+        "registered": True, "name": sup.name, "email": prof.user.username,
+    }, status=410)
 
 
 def _claimed(sup, email, one_click_link=None):

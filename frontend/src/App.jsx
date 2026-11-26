@@ -88,6 +88,7 @@ function PublicLanding({ onScreen }) {
 
 
 function Login({ onLoggedIn, onScreen, notice }) {
+  const demo = inDemo();
   const [asBidder, setAsBidder] = useState(false);
   const [cfg, setCfg] = useState(null);
   const [u, setU] = useState("");
@@ -143,7 +144,12 @@ function Login({ onLoggedIn, onScreen, notice }) {
           <div className="chead"><h1 className="public-title">Sign in</h1><span className="mono faint" style={{ marginLeft: "auto" }}>sealed-bid tendering</span></div>
           <div className="cbody">
             {notice && !msg && <div className="notice" role="status" style={{ marginBottom: 12 }}>{notice}</div>}
-            <div className="frow"><label className="lbl" htmlFor="li-u">Username</label>
+            {demo && (
+              <div className="notice" role="status" style={{ marginBottom: 12 }}>
+                You're signing in to the <b>demo</b>. Use the email and password you chose for the demo.
+              </div>
+            )}
+            <div className="frow"><label className="lbl" htmlFor="li-u">{demo ? "Email" : "Username"}</label>
               <input id="li-u" className="in" autoComplete="username" value={u} onChange={(e) => setU(e.target.value)} onKeyDown={(e) => e.key === "Enter" && submit()} /></div>
             <div className="frow"><label className="lbl" htmlFor="li-p">Password</label>
               <input id="li-p" className="in" type="password" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} onKeyDown={(e) => e.key === "Enter" && submit()} /></div>
@@ -159,7 +165,8 @@ function Login({ onLoggedIn, onScreen, notice }) {
                 registration and starting a workspace are reached from the front
                 page, and vendors are also sent a registration link by email. */}
             <div className="linkrow">
-              <button className="doclink" onClick={() => onScreen("forgot")}>Forgot password?</button>
+              <button className="doclink" onClick={() => onScreen("forgot", demo)}>Forgot password?</button>
+              {demo && <button className="doclink" onClick={() => onScreen("signin")}>Not the demo? Main sign-in</button>}
             </div>
           </div>
         </div>
@@ -289,7 +296,9 @@ function DemoDoor({ onBack, onScreen, onLoggedIn }) {
 
         <div className="linkrow" style={{ justifyContent: "center", marginTop: 14 }}>
           <button className="doclink" onClick={onBack}>← Back to the front page</button>
-          <button className="doclink" onClick={() => onScreen("signin")}>Sign in</button>
+          {/* Vendors who registered from a demo invitation have a password
+              for the demo, so the form this opens is the demo's. */}
+          <button className="doclink" onClick={() => onScreen("signin", true)}>Sign in to the demo with a password</button>
         </div>
       </div>
     </div>
@@ -515,22 +524,29 @@ export default function App() {
   /* "Sign in" and "Back to sign in" on the onboarding screens mean the form,
      not the front page. Replace rather than push: several of these addresses
      carry a single-use token that should not stay one Back press away. */
+  /* An onboarding screen this tab reached through a demo link (a claim,
+     a reset, an invitation) signs in to the demo: the account it is about
+     lives there. Clearing the flag here sent a demo vendor to the real
+     workspace's form, which had never heard of them. Outside the demo the
+     flag is already off, so this changes nothing there. */
   const toSignin = () => {
-    window.history.replaceState({}, "", "/signin");
-    if (!getToken()) setDemo(false);
+    window.history.replaceState({}, "", inDemo() ? `${DEMO_PREFIX}/signin` : "/signin");
     setScreen({ name: "signin" });
   };
   /* Moving between the public screens writes the path, so the back button and
      a copied URL both behave. The token-carrying screens are excluded: their
      address holds a single-use secret and pushing it into history is how it
-     ends up in a shared browser's autocomplete. */
-  const goScreen = (name) => {
+     ends up in a shared browser's autocomplete.
+
+     `demo` keeps the move inside the demo - its sign-in form, its "forgot
+     password" - and the address says so (/demo/signin), so a reload stays. */
+  const goScreen = (name, demo = false) => {
     const path = Object.keys(PATHS).find((k) => PATHS[k] === name);
-    if (path) window.history.pushState({}, "", path);
+    if (path) window.history.pushState({}, "", (demo ? DEMO_PREFIX : "") + path);
     /* Moving to /demo inside the app switches backend too; moving anywhere else
        only leaves the demo if nobody is signed in to it. Clearing the flag
        under a live demo session would point a demo token at the real API. */
-    if (name === "demo") setDemo(true);
+    if (name === "demo" || demo) setDemo(true);
     else if (!getToken()) setDemo(false);
     setScreen(name ? { name } : null);
   };

@@ -181,7 +181,14 @@ code, body = claim(password="short")
 ok("a short password is refused", code == 400)
 code, body = claim(password="a-good-password")
 ok("choosing a password", code == 200 and body.get("passwordSet"), body)
-ok("spends the link", c.get(f"/api/register/claim/?token={tok}").status_code == 410)
+r = c.get(f"/api/register/claim/?token={tok}")
+spent = json.loads(r.content)
+ok("spends the link", r.status_code == 410)
+ok("which then says they are registered and how to sign in, not that it is broken",
+   spent.get("registered") is True and spent.get("email") == "ehi@example.org"
+   and spent.get("name") == "Ehi Ventures", spent)
+r = c.get("/api/register/claim/?token=not-a-real-token")
+ok("a link that never existed still says so", r.status_code == 410 and "registered" not in json.loads(r.content))
 r = c.post("/api/auth/login/", data=json.dumps({"username": "ehi@example.org", "password": "a-good-password"}),
            content_type="application/json")
 ok("and the password signs in", r.status_code == 200, r.content[:120])

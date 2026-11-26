@@ -175,7 +175,14 @@ export function ClaimVendor({ token, next, onDone, onLoggedIn }) {
         setSession(res);
         setState("in");
       } catch (e) {
-        if (live) { setMsg(e.message); setState("bad"); }
+        if (!live) return;
+        setMsg(e.message);
+        /* A link spent by choosing a password is not broken: the vendor is
+           registered and signs in. Say that, not "link problem". */
+        if (e.data && e.data.registered) {
+          setSup({ name: e.data.name, email: e.data.email });
+          setState("registered");
+        } else setState("bad");
       }
     })();
     return () => { live = false; };
@@ -220,6 +227,18 @@ export function ClaimVendor({ token, next, onDone, onLoggedIn }) {
 
   if (state === "loading") {
     return <Shell title="Registering you…" sub="vendor registration" />;
+  }
+  if (state === "registered") {
+    return (
+      <Shell title="You're already registered" sub="vendor account">
+        <div className="claimcard"><div className="claimname">{sup.name}</div></div>
+        <p style={{ fontSize: 13.5, lineHeight: 1.6, marginTop: 0 }}>
+          Sign in with <b>{sup.email}</b> and the password you chose. If you have forgotten
+          it, use "Forgot password?" on the next page.
+        </p>
+        <button className="btn pri claimgo" onClick={onDone}>Sign in</button>
+      </Shell>
+    );
   }
   if (state === "bad") {
     return (
