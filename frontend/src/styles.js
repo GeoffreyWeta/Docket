@@ -612,6 +612,11 @@ label.btn[aria-disabled="true"]{opacity:.42;cursor:not-allowed;box-shadow:none}
 .priceline{display:grid;grid-template-columns:1fr auto;gap:6px 10px;align-items:center;
   padding:10px 0;border-bottom:1px dashed var(--line)}
 .priceline:last-of-type{border-bottom:0}
+/* :last-of-type means the last div, and the Total bid row after the lines is a
+   div, so the last line kept its dashed rule right on top of the total's solid
+   one. The last .priceline is the one with no .priceline after it. A rule of
+   its own, so a browser without :has() drops only this line. */
+.priceline:not(:has(~ .priceline)){border-bottom:0}
 .priceline .pdesc{grid-column:1 / -1;font-size:13.5px}
 .priceline .in{max-width:none}
 .priceline .ptotal{text-align:right;font-size:13px;color:var(--muted)}

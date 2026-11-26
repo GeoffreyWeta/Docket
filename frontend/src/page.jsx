@@ -172,6 +172,10 @@ export const PAGE_CSS = `
 .guidebox.bad .guidehl{color:var(--wax)}
 .guidewhy{font-size:13px;color:var(--muted);margin-top:6px;line-height:1.5}
 .guidefoot{padding:12px 14px 14px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:9px}
+/* With no checklist between them the head's rule and the foot's sat on top of
+   each other as one 2px line. The head keeps its rule (it carries the tone on
+   a good or bad guide); the foot drops its own. */
+.guidetop + .guidefoot{border-top:0}
 .guidefoot .btn{width:100%;justify-content:center}
 .guidefoot .in{width:100%}
 /* the readiness list is shared with the two forms (see DRAFT_CSS); in a guide
