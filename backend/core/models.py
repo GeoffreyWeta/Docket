@@ -523,6 +523,12 @@ class ProcurementRound(models.Model):
     # shortlist. Stored as ids rather than a join table for the same reason
     # Tender.invited is: it is read on every render and written once.
     invited = models.JSONField(default=list, blank=True)
+    # A negotiation round: each vendor's opened offer from the round before is
+    # carried in, they are shown their rank on every line (never a price or a
+    # name), and they can lower their prices until it closes - an open tender
+    # for the length of the round. Only after the earlier bids were opened, so
+    # the seal promised in round 1 holds to its own recorded opening.
+    open_bidding = models.BooleanField(default=False)
     cancel_reason = models.CharField(max_length=300, blank=True, default="")
     created_at = models.BigIntegerField(default=0)
     created_by = models.CharField(max_length=120, blank=True, default="")

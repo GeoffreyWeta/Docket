@@ -697,12 +697,15 @@ export function RoundsTab({ api, t }) {
               <div className="chead">
                 <h3>{r.name}</h3>
                 <RoundChip status={r.status} />
+                {r.openBidding && <span className="chip ok" style={{ marginLeft: 8 }}>positions shown</span>}
                 {r.implicit && <span className="mono faint" style={{ marginLeft: 8 }}>the event's own window</span>}
                 <span className="grow" />
                 {canManage && !r.implicit && (r.status === "draft" || r.status === "upcoming") && (
                   <button className="btn sm pri" onClick={async () => {
                     if (await act.openRound(r.id)) {
-                      toast.ok(`${r.name} open`, `${r.invitedCount} vendor(s) have been told it is open and when it closes.`);
+                      toast.ok(`${r.name} open`, r.openBidding
+                        ? `${r.invitedCount} vendor(s) told. Their last offers are in; each sees their position and can lower their prices.`
+                        : `${r.invitedCount} vendor(s) have been told it is open and when it closes.`);
                     }
                   }}>Open the round</button>
                 )}
@@ -753,10 +756,15 @@ function NewRoundDialog({ api, t, onClose }) {
   const { state, act, toast } = api;
   const rounds = roundsOf(t);
   const next = rounds.length + 1;
-  const [name, setName] = useState(next === 2 ? "Best and final offer" : `Round ${next}`);
+  const [name, setName] = useState(next === 2 ? (t.openedAt ? "Negotiation round" : "Best and final offer") : `Round ${next}`);
   const [when, setWhen] = useState(toInput(nowMs() + 7 * DAY));
   const [instructions, setInstructions] = useState("");
   const [shortlist, setShortlist] = useState([]);
+  /* Showing vendors their position needs the earlier prices opened on the
+     record: they are what each vendor is ranked against. Before that the
+     choice is offered but cannot be ticked. */
+  const opened = !!t.openedAt;
+  const [positions, setPositions] = useState(opened);
 
   /* A later round is drawn from the vendors who bid in an earlier one. Adding
      somebody new here would let them price against a field that has already
@@ -775,6 +783,7 @@ function NewRoundDialog({ api, t, onClose }) {
           const r = await act.createRound(t.id, {
             name: name.trim(), deadline: ms, instructions: instructions.trim(),
             invited: shortlist.length ? shortlist : undefined,
+            openBidding: opened && positions,
           });
           if (r) toast.ok(`${name.trim()} created`, "It is drafted, not yet open. Open it when you are ready and its bidders are told.");
         }}>Create the round</button>
@@ -787,6 +796,20 @@ function NewRoundDialog({ api, t, onClose }) {
         <input id="nr-name" className="in" value={name} onChange={(e) => setName(e.target.value)} />
       </div>
       <DateTimeField id="nr-when" label="Submissions close" value={when} onChange={setWhen} />
+      <div className="frow">
+        <label className="checkline" style={{ alignItems: "flex-start", opacity: opened ? 1 : 0.6 }}>
+          <input type="checkbox" checked={opened && positions} disabled={!opened}
+                 onChange={(e) => setPositions(e.target.checked)} />
+          <span>
+            <b>Show vendors their position so they can improve their offer</b>
+            <span className="muted" style={{ display: "block", fontSize: 12, marginTop: 2 }}>
+              {opened
+                ? "Each vendor's last offer is carried in. They see their rank on every line (never another vendor's price or name) and can lower their prices until the round closes."
+                : "Available once the bids are opened: vendors are ranked against the prices they already gave."}
+            </span>
+          </span>
+        </label>
+      </div>
       <div className="frow">
         <label className="lbl" htmlFor="nr-inst">Instructions to bidders <span className="faint">optional</span></label>
         <textarea id="nr-inst" className="in" value={instructions} onChange={(e) => setInstructions(e.target.value)}

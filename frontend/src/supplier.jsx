@@ -1126,8 +1126,12 @@ function BidRoomFor({ api, t }) {
       )}
       {rounds.length > 1 && rnd && (
         <div className="notice" style={{ marginBottom: 14 }}>
-          <b>{rnd.name} of {rounds.length}.</b> This is a fresh submission against the same scope -
-          your earlier bid stands as the record of that round and is not replaced by this one.
+          {rnd.openBidding
+            ? <><b>{rnd.name}.</b> Your offer from the last round is already in. Below you can see where it
+                stands on each line and lower your prices until this round closes; if you change nothing,
+                your last offer stands.</>
+            : <><b>{rnd.name} of {rounds.length}.</b> This is a fresh submission against the same scope -
+                your earlier bid stands as the record of that round and is not replaced by this one.</>}
           {rnd.instructions ? <div style={{ marginTop: 6 }}>{rnd.instructions}</div> : null}
           {priorBids.length > 0 && (
             <div style={{ marginTop: 6 }} className="muted">
@@ -1248,7 +1252,7 @@ function BidRoomFor({ api, t }) {
             <h3 style={{ fontFamily: "Georgia,'Times New Roman',serif", margin: "10px 0 4px" }}>{isOpen ? "Bid received" : "Bid sealed"}</h3>
             <p className="muted" style={{ margin: "0 0 12px", fontSize: 13 }}>
               {isOpen
-                ? <>Submitted {fmtDateTime(myBid.submittedAt)}. This is an open tender: you see where your price stands and can
+                ? <>Submitted {fmtDateTime(myBid.submittedAt)}. {rnd && rnd.openBidding ? "During this round" : "This is an open tender:"} you see where your price stands and can
                     change your bid until the closing time. The buyer sees the prices after the recorded opening. Other vendors never do.</>
                 : <>Submitted {fmtDateTime(myBid.submittedAt)}. Your bid is cryptographically sealed: the buyer sees only that a bid exists.
                     Only the buyer sees the contents, at the recorded opening after the deadline. Other vendors never do.</>}

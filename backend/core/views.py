@@ -229,7 +229,12 @@ def tender_view(t, p):
         # Unless the buyer chose to publish the maximum order value. Only the
         # total goes: the per-line maximums stay with the buyer either way.
         d["budget"] = t.budget if t.budget_visible and t.budget > 0 else None
-        d["standing"] = open_standing(t, p["supplierId"]) if t.bid_mode == "open" else None
+        # A negotiation round that shows positions is an open tender for as
+        # long as it runs, so the bid room says so and every open-tender
+        # screen (where you stand, change my bid) works unchanged.
+        if ranked_live(t):
+            d["bidMode"] = "open"
+        d["standing"] = open_standing(t, p["supplierId"]) if ranked_live(t) else None
     d.update(lifecycle_fields(t, p))
     d["rounds"] = rounds_for(t, p)
     if p["role"] == "supplier":
@@ -297,6 +302,16 @@ def tender_view(t, p):
 def participation_view(x):
     return {"answer": x.answer, "reason": x.reason or "", "note": x.note or "",
             "by": x.by_name or "", "at": x.at}
+
+
+def ranked_live(t):
+    """Do vendors see where their price stands right now? On an open tender,
+    and during a negotiation round run with positions shown
+    (ProcurementRound.open_bidding)."""
+    if t.bid_mode == "open":
+        return True
+    r = t.active_round()
+    return bool(r and r.open_bidding)
 
 
 def open_standing(t, supplier_id):
@@ -398,7 +413,8 @@ def bid_view(b, t, p):
             return {**base, "amount": data["amount"], "lines": data["lines"],
                     "qtys": data.get("qtys") or {}, "sealed": True, "scores": {}}
         return {**base, "amount": b.amount, "lines": b.lines, "qtys": b.qtys or {},
-                "sealed": not opened and t.bid_mode != "open", "scores": {}}
+                "sealed": not opened and t.bid_mode != "open"
+                          and not (b.round_id and b.round.open_bidding), "scores": {}}
     # A bid waiting for audit, or turned down by it, is not part of the
     # competition: the buying side sees that it exists and nothing inside it.
     if not b.counts or (not opened and not tech_open):
@@ -1959,7 +1975,9 @@ def bid_collection(request, p, body, tid):
         log(p, "Sealed bid withdrawn by supplier", "Withdrawn before the deadline; a replacement may be submitted.", t.id)
         return JsonResponse({"ok": True})
 
-    is_open = t.bid_mode == "open"
+    # A negotiation round with positions takes bids the way an open tender
+    # does: in clear, ranked as they come in, changed in place.
+    is_open = t.bid_mode == "open" or bool(rnd and rnd.open_bidding)
     existing = mine.first()
     if existing and existing.review == "rejected":
         return err("Your bid on this tender was turned down by audit, so it cannot be changed.", 409)

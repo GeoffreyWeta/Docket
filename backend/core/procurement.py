@@ -55,6 +55,7 @@ def round_view(r, p):
         "openedAt": r.opened_at, "closedAt": r.closed_at,
         "instructions": r.instructions, "createdAt": r.created_at,
         "invitedCount": len(r.bidders()), "cancelReason": r.cancel_reason or "",
+        "openBidding": bool(r.open_bidding),
     }
     if p["role"] == "supplier":
         d["invited"] = [p["supplierId"]] if p["supplierId"] in r.bidders() else []
@@ -667,6 +668,14 @@ def round_collection(request, p, body, tid):
         opens_at = now_ms()
     if opens_at >= deadline:
         return err("The round's deadline must be after it opens.")
+    # A negotiation round ranks vendors against the prices they already gave,
+    # so those prices must have been opened on the record first. Ranking them
+    # before that would break the seal round 1 promised.
+    open_bidding = body.get("openBidding") is True
+    if open_bidding and (t.bids.filter(sealed_blob__isnull=False).exclude(review="rejected").exists()
+                         or not t.bids.exclude(amount__isnull=True).exists()):
+        return err("Open the earlier round's bids first. A round that shows vendors their position "
+                   "ranks them against the prices they already gave.", 409)
 
     with transaction.atomic():
         ProcurementRound.materialise(t, actor=p["name"])
@@ -697,9 +706,11 @@ def round_collection(request, p, body, tid):
             status="upcoming", opens_at=opens_at, deadline=deadline,
             instructions=str(body.get("instructions") or "").strip()[:4000],
             invited=invited, created_at=now_ms(), created_by=p["name"],
+            open_bidding=open_bidding,
         )
     log(p, "Round created",
-        f"{r.label} drafted for {len(invited)} vendor(s), closing {fmt_date_ms(deadline)}.", t.id)
+        f"{r.label} drafted for {len(invited)} vendor(s), closing {fmt_date_ms(deadline)}"
+        + ("; vendors will see their position and can lower their prices." if open_bidding else "."), t.id)
     return JsonResponse({"ok": True, "round": round_view(r, p)})
 
 
@@ -794,14 +805,47 @@ def round_open(request, p, body, rid_):
         # opened, which happened, was witnessed and is what the documents
         # already released are released under. See views._round_opened.
         t.save(update_fields=["status", "deadline"])
+        carried = _carry_offers(r) if r.open_bidding else 0
 
     log(p, f"{r.label} opened",
-        f"Submissions open to {len(r.bidders())} vendor(s) until {fmt_date_ms(r.deadline)}.", t.id)
+        f"Submissions open to {len(r.bidders())} vendor(s) until {fmt_date_ms(r.deadline)}."
+        + (f" Positions shown; {carried} opened offer(s) carried in as each vendor's starting bid."
+           if r.open_bidding else ""), t.id)
+    if r.open_bidding:
+        words = (f"{org_name()} has opened {r.label.lower()} of {t.ref}. Your offer from the last round "
+                 f"is already in. In your bid room you can see where your price stands on each line "
+                 f"(your position only, never another vendor's price or name) and lower your prices "
+                 f"until {fmt_date_ms(r.deadline)}. If you change nothing, your last offer stands.")
+    else:
+        words = (f"{org_name()} has opened {r.label.lower()} of {t.ref}. Submissions close "
+                 f"{fmt_date_ms(r.deadline)}.")
     notify_suppliers(r.bidders(), f"{r.label} open: {t.title}",
-                     f"{org_name()} has opened {r.label.lower()} of {t.ref}. Submissions close "
-                     f"{fmt_date_ms(r.deadline)}."
-                     + (f"\n\n{r.instructions}" if r.instructions else ""), t.id)
+                     words + (f"\n\n{r.instructions}" if r.instructions else ""), t.id)
     return JsonResponse({"ok": True, "round": round_view(r, p)})
+
+
+def _carry_offers(r):
+    """Each bidder's opened offer from their latest earlier round, copied into
+    this round as their starting bid, so the ranks are there from the first
+    minute and a vendor who changes nothing keeps the offer they made. The
+    original submission time goes with it: a tie still goes to whoever priced
+    first. Returns how many were carried."""
+    n = 0
+    for sid in r.bidders():
+        if Bid.objects.filter(round=r, supplier_id=sid).exists():
+            continue
+        last = (Bid.objects.filter(tender=r.tender, supplier_id=sid, amount__isnull=False)
+                .exclude(round=r).exclude(review__in=("held", "rejected")).exclude(disqualified=True)
+                .select_related("round").order_by("-submitted_at"))
+        last = max(last, key=lambda b: b.round_number, default=None)
+        if not last:
+            continue
+        Bid.objects.create(id=rid("b"), tender=r.tender, round=r, supplier_id=sid,
+                           submitted_at=last.submitted_at, amount=last.amount, lines=dict(last.lines or {}),
+                           qtys=dict(last.qtys or {}), scores=dict(last.scores or {}),
+                           notes=dict(last.notes or {}), review=last.review)
+        n += 1
+    return n
 
 
 @route(["POST"], perm="tender.rounds")
