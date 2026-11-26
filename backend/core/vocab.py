@@ -106,6 +106,28 @@ def location(value, keep="", blank=None):
     raise Refused(f'"{raw}" is not one of the locations. Choose the nearest one from the list.')
 
 
+# The company's own sites, where a tender line is delivered: open stores, the
+# commissaries and the head office, as ENG-Analytics knows them. Generated into
+# delivery_sites.json by `manage.py load_delivery_sites`; the tender form
+# bundles the same file (frontend/src/vocab.js).
+SITES = json.loads(Path(__file__).with_name("delivery_sites.json").read_text(encoding="utf-8"))["sites"]
+DELIVERY_SITES = [s["name"] for s in SITES]
+
+
+def delivery_site(value, blank=""):
+    """One of DELIVERY_SITES, ignoring case and spacing ("IKOTUN" from the
+    analytics feed is Ikotun). Anything else is refused rather than guessed:
+    a line delivered to the wrong store is worse than one with no site."""
+    raw = _text(value)
+    if not raw or raw in ("-", "\u2014"):
+        return blank
+    hit = _exact(raw, DELIVERY_SITES)
+    if hit:
+        return hit
+    raise Refused(f'"{raw}" is not one of the company\'s delivery sites. Choose a store, '
+                  f'commissary or the head office from the list.')
+
+
 def phone(value, keep=""):
     """One number in international form, digits only after the plus:
     +2348031234567. A number with no country code is read as Nigerian, the

@@ -30,7 +30,7 @@ import {
 import { Icon, SealMark } from "./icons";
 import { OrgMark } from "./logo";
 import { BID_DOC_TYPES, PAYMENT_TERMS, REMINDER_HOURS, RETURN_REASONS, fmtPhone,
-  incotermWords, locationFor, phoneProblem, unitFor } from "./vocab";
+  deliverySiteFor, incotermWords, phoneProblem, unitFor } from "./vocab";
 import { Choice, PaymentTermsSelect, TradeTerms } from "./fields";
 import { can, homePage, navPages } from "./perms";
 import { DUR, EASE, cue, reducedMotion, useCountUp, useFlip } from "./motion";
@@ -3994,7 +3994,8 @@ export const MAX_LINES = 200;
 
 /** Spreadsheet rows as lines. Columns in order: description, quantity, unit,
     price cap per unit, delivery location. A header row and blank rows are
-    skipped; "₦1,200" is 1200; a location not on the list is left blank. */
+    skipped; "₦1,200" is 1200; a location that is not one of the company's sites
+    (vocab deliverySiteFor) is left blank. */
 export function parsePastedLines(text) {
   const num = (v) => {
     const n = Number(String(v ?? "").replace(/[₦N,\s]/gi, ""));
@@ -4006,7 +4007,7 @@ export function parsePastedLines(text) {
     if (!desc) return;
     if (i === 0 && !num(qty) && /desc|item|product|name|material/i.test(desc)) return;
     out.push({ ...blankLine(), desc: desc.slice(0, 200), qty: num(qty), unit: unitFor(unit) || "unit",
-               price: num(price), location: locationFor(loc) });
+               price: num(price), location: deliverySiteFor(loc) });
   });
   return out;
 }

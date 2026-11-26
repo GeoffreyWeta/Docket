@@ -1263,14 +1263,16 @@ def _apply_tender_payload(t, body):
     if len(sent) > MAX_LINES:
         raise vocab.Refused(f"A tender can carry at most {MAX_LINES} lines. This one has {len(sent)}. "
                             f"Split it into two tenders, or group similar items into one line.")
-    # Where a line is delivered. Optional, and off the same location list as
-    # the vendor register, so "Ikeja" and "Lagos" land as one place. Vendors
-    # see it: diesel delivered in Kano is not priced like diesel in Lagos.
+    # Where a line is delivered. Optional. Vendors see it: diesel delivered to
+    # the Magboro commissary is not priced like diesel to a store in Kano.
     had_loc = {str(l.get("location", "")) for l in (t.lines or [])}
 
+    # The site list is the company's own estate (vocab.delivery_site): a store,
+    # a commissary or the head office. A place already on the draft - a state
+    # chosen before the list was sites, or a store since closed - stays.
     def _loc(v):
         v = str(v or "").strip()
-        return v if v in had_loc else vocab.location(v, blank="")
+        return v if v in had_loc else vocab.delivery_site(v, blank="")
 
     t.lines = [{"id": l.get("id") or rid("l"), "desc": str(l["desc"]).strip(),
                 "qty": int(l.get("qty", 0) or 0), "unit": vocab.unit(l.get("unit"), keep=had),

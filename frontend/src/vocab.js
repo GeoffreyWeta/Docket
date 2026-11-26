@@ -6,6 +6,7 @@
    below mirror the server's cleaners where the form needs an answer before
    anything is sent. */
 import V from "../../backend/core/vocab.json";
+import SITES_DOC from "../../backend/core/delivery_sites.json";
 
 export const FAMILIES = V.families;              // [{key, label, categories}]
 export const LOCATIONS = V.locations;            // [{group, values}]
@@ -47,6 +48,22 @@ const ALL_LOCATIONS = LOCATIONS.flatMap((g) => g.values);
 export function locationFor(raw) {
   const s = String(raw || "").trim().toLowerCase();
   return (s && ALL_LOCATIONS.find((v) => v.toLowerCase() === s)) || "";
+}
+
+/* ---------------- delivery sites ---------------- */
+
+/** Where a tender line is delivered: the company's own stores, commissaries
+    and head office, as ENG-Analytics knows them ([{name, group, kind, state,
+    words}]). Generated into backend/core/delivery_sites.json by
+    `manage.py load_delivery_sites`; the server checks against the same file
+    (vocab.delivery_site). */
+export const DELIVERY_SITES = SITES_DOC.sites;
+
+/** The list spelling of a typed site ("IKOTUN", " ikotun "), or "" when it is
+    not one of the sites. */
+export function deliverySiteFor(raw) {
+  const s = String(raw || "").trim().replace(/\s+/g, " ").toLowerCase();
+  return (s && (DELIVERY_SITES.find((x) => x.name.toLowerCase() === s) || {}).name) || "";
 }
 
 /* ---------------- units ---------------- */

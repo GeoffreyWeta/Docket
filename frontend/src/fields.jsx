@@ -13,7 +13,7 @@ import { fmtMoney } from "./helpers";
 import { Icon } from "./icons";
 
 import {
-  BID_DOC_TYPES, COUNTRIES, CURRENCIES, DECLINE_REASONS, DOC_TYPES, FAMILIES, FY_STARTS, INCOTERMS,
+  BID_DOC_TYPES, COUNTRIES, CURRENCIES, DECLINE_REASONS, DELIVERY_SITES, DOC_TYPES, FAMILIES, FY_STARTS, INCOTERMS,
   INDUSTRIES, LOCATIONS, NIGERIAN_STATES, PAYMENT_TERMS, PRODUCTS, TIMEZONES, UNITS, groupNational, incotermWords, joinPhone,
   phoneProblem, splitPhone,
 } from "./vocab";
@@ -330,12 +330,18 @@ export function ProductInput({ value, onChange, onPick, ...rest }) {
   );
 }
 
-const LOCATION_OPTIONS = LOCATIONS.flatMap((g) => g.values.map((value) => ({ value, group: g.group })));
+/* The company's own sites, from ENG-Analytics: kitchens and head office
+   first, then stores by state. `words` carry the state, city, store short
+   name and address, so "Lagos", "Lekki" or a street finds the site. */
+const SITE_OPTIONS = DELIVERY_SITES.map((x) => ({ value: x.name, group: x.group, words: x.words,
+                                                 hint: x.kind === "Store" ? x.state : x.kind }));
+const SITE_HINT = Object.fromEntries(SITE_OPTIONS.map((o) => [o.value, o.hint]));
 
 /** Where a line is delivered. A pin chip once chosen; until then a quiet
-    "add" button. Picking types ahead over the location list, with the places
-    already on this tender (`used`) at the top, since most lines go to the
-    same few. `onChange("")` clears it. */
+    "add" button. Picking types ahead over the company's sites (stores, the
+    commissaries, the head office), with the places already on this tender
+    (`used`) at the top, since most lines go to the same few.
+    `onChange("")` clears it. */
 export function LocationPick({ value, onChange, used = [], ariaLabel = "Delivery location" }) {
   const [editing, setEditing] = useState(false);
   const [q, setQ] = useState("");
@@ -369,13 +375,19 @@ export function LocationPick({ value, onChange, used = [], ariaLabel = "Delivery
 
   if (editing) {
     const near = [...new Set(used.filter((u) => u && u !== value))];
-    const opts = [...near.map((v) => ({ value: v, group: "On this tender" })),
-                  ...LOCATION_OPTIONS.filter((o) => !near.includes(o.value))];
+    const opts = [...near.map((v) => ({ value: v, group: "On this tender", hint: SITE_HINT[v] || "" })),
+                  ...SITE_OPTIONS.filter((o) => !near.includes(o.value))];
     return (
       <Suggest value={q} onChange={setQ} options={opts} autoFocus className="sgloc" inputClassName="locin"
-               placeholder="Type a city or state" ariaLabel={ariaLabel}
+               placeholder="Type a store, kitchen or area" ariaLabel={ariaLabel}
                lead={<Icon n="pin" s={13} />}
-               empty={(t) => <>No place called <b>{t}</b> on the list. Choose the nearest one.</>}
+               render={(o, hq) => (
+                 <>
+                   <span className="sgmain"><Hl text={o.value} q={hq} /></span>
+                   {o.hint ? <span className="sgunit">{o.hint}</span> : null}
+                 </>
+               )}
+               empty={(t) => <>No site called <b>{t}</b>. Choose a store, a commissary or the head office.</>}
                onPick={(o, how) => take(o.value, how)}
                onKeyDown={(e) => {
                  if (e.key === "Escape") { e.preventDefault(); done.current = true; refocus.current = true; setEditing(false); }
