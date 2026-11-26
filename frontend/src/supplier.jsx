@@ -5,7 +5,8 @@ import { draftKeyFor, readDraft, useDraftStorage } from "./drafts";
 import { AuctionGallery } from "./auctions";
 import { Countdown, Empty, Money, Stat } from "./atoms";
 import { Meter } from "./charts";
-import { BidDocTypeSelect, CategorySelect, DeclineReasonSelect, DocTypeSelect, LocationSelect, PhoneInput } from "./fields";
+import { BidDocTypeSelect, CategorySelect, DeclineReasonSelect, DocTypeSelect, LineLabel, LocationSelect, PhoneInput,
+  lineName } from "./fields";
 import { BID_DOC_TYPES } from "./vocab";
 import { Figures, Guide, Page, Quiet, Row, Rows } from "./page";
 import {
@@ -1185,8 +1186,8 @@ function BidRoomFor({ api, t }) {
                 {t.lines.map((l) => {
                   const q = (myBid.qtys || {})[l.id];
                   return (
-                    <div key={l.id} style={{ display: "flex", gap: 10, justifyContent: "space-between" }}>
-                      <span>{l.desc}</span>
+                    <div key={l.id} style={{ display: "flex", gap: 10, justifyContent: "space-between", alignItems: "center" }}>
+                      <LineLabel line={l} />
                       <span className="money">
                         {q === 0 ? "not offered"
                           : <>{fmtMoney(myBid.lines[l.id] || 0)} per {l.unit}{q != null && q < l.qty ? ` · ${q.toLocaleString()} of ${l.qty.toLocaleString()}` : ""}</>}
@@ -1246,8 +1247,8 @@ function BidRoomFor({ api, t }) {
                   /* .priceline stacks the line above its rate and running total
                      on a phone, and lays all three out in a row from 600px up */
                   <div key={l.id} className="priceline">
-                    <div className="pdesc">{l.desc}<div className="mono faint" style={{ fontSize: 11 }}>{l.qty.toLocaleString()} × {l.unit}</div></div>
-                    <input className="in" type="text" inputMode="numeric" placeholder={"per " + l.unit} aria-label={"Unit rate for " + l.desc}
+                    <div className="pdesc"><LineLabel line={l} /><div className="mono faint" style={{ fontSize: 11 }}>{l.qty.toLocaleString()} × {l.unit}</div></div>
+                    <input className="in" type="text" inputMode="numeric" placeholder={"per " + l.unit} aria-label={"Unit rate for " + lineName(l)}
                            aria-invalid={!!String(prices[l.id] || "").trim() && !Number.isFinite(num(prices[l.id]))}
                            aria-describedby={`rate-help-${l.id}`} value={prices[l.id] ?? ""} onChange={(e) => setPrices((p) => ({ ...p, [l.id]: e.target.value }))} />
                     <div className="money ptotal">{num(prices[l.id]) > 0 && qtyOf(l) > 0 ? fmtMoney(num(prices[l.id]) * qtyOf(l)) : "-"}</div>

@@ -36,7 +36,7 @@ from .taxonomy import tree as taxonomy_tree
 from .util import (record_event, seal_bytes, seal_json, unseal_bytes,
                    unseal_json, verify_chain)
 from .util import (AWARD_METHODS, abnormally_low, award_letter, award_options, comm_score, eff_status,
-                   fmt_compact, fmt_date_ms, fmt_money, lines_ceiling, lines_over_max,
+                   fmt_compact, fmt_date_ms, fmt_money, line_name, lines_ceiling, lines_over_max,
                    now_ms, partial_lines, price_positions, regret_letter, rid,
                    tech_score, total_score, variance_flags)
 
@@ -1228,8 +1228,18 @@ def _apply_tender_payload(t, body):
     if len(sent) > MAX_LINES:
         raise vocab.Refused(f"A tender can carry at most {MAX_LINES} lines. This one has {len(sent)}. "
                             f"Split it into two tenders, or group similar items into one line.")
+    # Where a line is delivered. Optional, and off the same location list as
+    # the vendor register, so "Ikeja" and "Lagos" land as one place. Vendors
+    # see it: diesel delivered in Kano is not priced like diesel in Lagos.
+    had_loc = {str(l.get("location", "")) for l in (t.lines or [])}
+
+    def _loc(v):
+        v = str(v or "").strip()
+        return v if v in had_loc else vocab.location(v, blank="")
+
     t.lines = [{"id": l.get("id") or rid("l"), "desc": str(l["desc"]).strip(),
                 "qty": int(l.get("qty", 0) or 0), "unit": vocab.unit(l.get("unit"), keep=had),
+                "location": _loc(l.get("location")),
                 "itemCode": str(l.get("itemCode", "") or "").strip()[:40],
                 "price": _whole(l.get("price"))}
                for l in body.get("lines", []) if str(l.get("desc", "")).strip()]
@@ -1654,11 +1664,11 @@ def recommend_award(request, p, body, tid):
     over = lines_over_max(t, bid)
     if over:
         flags.append(f"rate above the maximum on {len(over)} line(s): "
-                     + ", ".join(f'"{l["desc"]}"' for l in over))
+                     + ", ".join(f'"{line_name(l)}"' for l in over))
     part = partial_lines(t, bid)
     if part:
         flags.append(f"offers only part of the quantity on {len(part)} line(s): "
-                     + ", ".join(f'"{l["desc"]}"' for l in part))
+                     + ", ".join(f'"{line_name(l)}"' for l in part))
     for c in variance_flags(t, bid):
         flags.append(f'panel split on "{c["name"]}"')
     if t.budget > 0:
@@ -1961,14 +1971,14 @@ def bid_collection(request, p, body, tid):
             if asked.get(l["id"]) not in (None, ""):
                 q = _qty(asked[l["id"]])
                 if q is None or q > l["qty"]:
-                    return err(f'The quantity you can supply for "{l["desc"]}" must be a whole number '
+                    return err(f'The quantity you can supply for "{line_name(l)}" must be a whole number '
                                f'from 0 to {l["qty"]:,}.')
             if q == 0:
                 clean_qtys[l["id"]] = 0
                 continue
             price = _bid_whole(prices.get(l["id"]))
             if price <= 0:
-                return err(f'Every line you supply needs a positive whole unit rate ("{l["desc"]}"). Fractions are not supported.')
+                return err(f'Every line you supply needs a positive whole unit rate ("{line_name(l)}"). Fractions are not supported.')
             amount += price * q
             clean_lines[l["id"]] = price
             if q < l["qty"]:

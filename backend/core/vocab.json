@@ -35,10 +35,17 @@
       "United States", "International"]}
   ],
 
+  "_products": "What is bought, suggested as a buyer types a line's description: [name, unit, other words people type for it]. Picking one fills in the description and the unit. Something typed that is not on the list still goes through. Add to the list as the company starts buying new things.",
+  "products": [
+    ["AGO (Diesel)", "litre", ["diesel", "automotive gas oil", "gas oil", "gasoil"]],
+    ["LPG (Cooking Gas)", "kg", ["cooking gas", "liquefied petroleum gas", "gas"]],
+    ["LPG Cylinder (Cooking Gas in Cylinder)", "cylinder", ["cooking gas cylinder", "gas cylinder", "gas bottle", "cylinder"]]
+  ],
+
   "units": [
     {"group": "Count", "values": [
       "unit", "pair", "set", "dozen", "pack", "sleeve", "carton", "case", "box", "bag",
-      "bottle", "can", "crate", "drum", "jerrycan", "pallet", "roll", "sheet", "ream", "tray"]},
+      "bottle", "can", "crate", "cylinder", "drum", "jerrycan", "pallet", "roll", "sheet", "ream", "tray"]},
     {"group": "Weight", "values": ["g", "kg", "tonne"]},
     {"group": "Volume", "values": ["ml", "litre", "cubic metre"]},
     {"group": "Length and area", "values": ["metre", "km", "square metre"]},

@@ -101,6 +101,14 @@ def line_maxima(tender):
     return None
 
 
+def line_name(line):
+    """A line as a message names it: "AGO (Diesel) · Lagos". The same product
+    can sit on several lines, one per delivery location, so the description
+    alone does not say which line is meant."""
+    loc = str(line.get("location") or "").strip()
+    return f'{line.get("desc", "")} · {loc}' if loc else str(line.get("desc", ""))
+
+
 def lines_ceiling(lines):
     """Quantity times maximum, summed: the most the whole tender can cost."""
     return sum(int(l.get("qty") or 0) * int(l.get("price") or 0) for l in lines or [])

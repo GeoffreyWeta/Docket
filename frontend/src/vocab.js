@@ -10,6 +10,7 @@ import V from "../../backend/core/vocab.json";
 export const FAMILIES = V.families;              // [{key, label, categories}]
 export const LOCATIONS = V.locations;            // [{group, values}]
 export const UNITS = V.units;                    // [{group, values}]
+export const PRODUCTS = V.products;              // [[name, unit, other words for it]]
 export const PAYMENT_TERMS = V.paymentTerms;     // [[value, label]]
 export const DOC_TYPES = V.docTypes;
 export const INDUSTRIES = V.industries;
@@ -35,6 +36,18 @@ export function incotermWords(code, place) {
 export const FY_STARTS = ["January", "February", "March", "April", "May", "June", "July",
   "August", "September", "October", "November", "December"]
   .map((m, i) => ["01-" + String(i + 1).padStart(2, "0"), m]);
+
+/* ---------------- locations ---------------- */
+
+const ALL_LOCATIONS = LOCATIONS.flatMap((g) => g.values);
+
+/** The list spelling of a typed location ("lagos", " Abuja "), or "" when it
+    is not on the list. The server also places suburbs (vocab.location); a
+    screen that cannot place a value leaves it blank rather than guess. */
+export function locationFor(raw) {
+  const s = String(raw || "").trim().toLowerCase();
+  return (s && ALL_LOCATIONS.find((v) => v.toLowerCase() === s)) || "";
+}
 
 /* ---------------- units ---------------- */
 

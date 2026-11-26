@@ -5,7 +5,7 @@ import io
 from django.http import HttpResponse
 
 from .models import Bid, Event, Supplier, Tender
-from .util import fmt_date_ms, line_maxima, lines_over_max, total_score
+from .util import fmt_date_ms, line_maxima, line_name, lines_over_max, total_score
 from .views import err, route
 
 
@@ -38,7 +38,7 @@ def export_comparison(request, p, body, tid):
     won = {x.get("supplierId") for x in (t.award_split or [])} | ({t.awarded_to} if t.awarded_to else set())
     head = ["Supplier", "Amount", "vs ceiling"]
     if t.lines:
-        head += [f"{l['desc']} (x{l['qty']})" for l in t.lines]
+        head += [f"{line_name(l)} (x{l['qty']})" for l in t.lines]
     if maxima:
         head += ["Lines over maximum"]
     head += ["Weighted score", "Awarded"]
@@ -46,7 +46,7 @@ def export_comparison(request, p, body, tid):
     for c in ws[4]:
         c.font = bold
     if maxima:
-        ws.append(["Our maximum per unit", t.budget, ""] + [l["price"] for l in t.lines])
+        ws.append(["Our price cap per unit", t.budget, ""] + [l["price"] for l in t.lines])
     for b in bids:
         # A zero budget or a bid with no amount has no percentage to show;
         # dividing anyway crashed the whole download.

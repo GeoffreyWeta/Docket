@@ -22,6 +22,7 @@ import {
 } from "./buyer";
 import { allowedPages, homePage } from "./perms";
 import { ICON_CSS } from "./icons";
+import { FIELDS_CSS } from "./fields";
 import { MOTION_CSS, hasViewTransitions, useReveal, withViewTransition } from "./motion";
 import { AUCTION_CSS, AuctionPage, AuctionsPage } from "./auctions";
 import { BASELINE_CSS } from "./baselines";
@@ -53,7 +54,7 @@ const ALL_CSS = CSS + EXTRA_CSS + THEME_CSS + MOTION_CSS + ICON_CSS + RADAR_CSS
   + SCORECARD_CSS + MENU_CSS + BOOT_CSS + PALETTE_CSS + CHART_CSS + CAMPAIGN_CSS
   + FINANCE_CSS + BASELINE_CSS + LIFECYCLE_CSS + ILLUS_CSS + DRAFT_CSS + PAGE_CSS
   + LPART_CSS + LANDING_CSS + DESIGN_CSS + LOGO_CSS + CHAIN_CSS + AWARD_CSS + STUDIO_CSS
-  + AUCTION_CSS + PORTAL_CSS;
+  + AUCTION_CSS + PORTAL_CSS + FIELDS_CSS;
 
 /* Where you land and where you may go are both read off the capabilities the
    server sent with the bootstrap payload - see perms.js. Nothing here enumerates

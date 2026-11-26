@@ -7,7 +7,8 @@ import { Countdown, Empty, Money, Stamp, StageTracker } from "./atoms";
 import { BaselineHint } from "./baselines";
 import {
   CategorySelect, CountrySelect, CurrencySelect, FiscalStartSelect, IndustrySelect, LocationSelect,
-  PhoneInput, RcNumberInput, StateField, TimezoneSelect, UnitSelect,
+  LineLabel, LocationPick, PhoneInput, ProductInput, RcNumberInput, StateField, TimezoneSelect, UnitSelect,
+  lineName,
 } from "./fields";
 import { Illus } from "./illus";
 import { CampaignDialog } from "./campaign";
@@ -29,7 +30,7 @@ import {
 import { Icon, SealMark } from "./icons";
 import { OrgMark } from "./logo";
 import { BID_DOC_TYPES, PAYMENT_TERMS, REMINDER_HOURS, RETURN_REASONS, fmtPhone,
-  incotermWords, phoneProblem, unitFor } from "./vocab";
+  incotermWords, locationFor, phoneProblem, unitFor } from "./vocab";
 import { Choice, PaymentTermsSelect, TradeTerms } from "./fields";
 import { can, homePage, navPages } from "./perms";
 import { DUR, EASE, cue, reducedMotion, useCountUp, useFlip } from "./motion";
@@ -1257,13 +1258,13 @@ function OverviewTab({ api, t }) {
       </div>
       {t.lines && t.lines.length > 0 && (
         <div className="card" style={{ gridColumn: "1 / -1" }}>
-          <div className="chead"><h3>Priced line items</h3><span className="mono faint" style={{ marginLeft: "auto" }}>vendors quote a rate per line · your maximums stay hidden from them</span></div>
+          <div className="chead"><h3>Priced line items</h3><span className="mono faint" style={{ marginLeft: "auto" }}>vendors quote a rate per line · your price caps stay hidden from them</span></div>
           <table className="tbl">
-            <thead><tr><th>#</th><th>Line</th><th className="num">Qty</th><th>Unit</th><th className="num">Max per unit</th><th className="num">Line maximum</th></tr></thead>
+            <thead><tr><th>#</th><th>Line</th><th className="num">Qty</th><th>Unit</th><th className="num">Price cap / unit</th><th className="num">Line maximum</th></tr></thead>
             <tbody>
               {t.lines.map((l, i) => (
-                <tr key={l.id}><td className="mono muted">{i + 1}</td><td>{l.desc}</td><td className="num mono" data-l="Qty">{l.qty.toLocaleString()}</td><td className="muted" data-l="Unit">{l.unit}</td>
-                  <td className="num" data-l="Max per unit">{l.price ? <Money n={l.price} /> : <span className="faint">-</span>}</td>
+                <tr key={l.id}><td className="mono muted">{i + 1}</td><td><LineLabel line={l} /></td><td className="num mono" data-l="Qty">{l.qty.toLocaleString()}</td><td className="muted" data-l="Unit">{l.unit}</td>
+                  <td className="num" data-l="Price cap / unit">{l.price ? <Money n={l.price} /> : <span className="faint">-</span>}</td>
                   <td className="num" data-l="Line maximum">{l.price ? <Money n={l.price * l.qty} /> : <span className="faint">-</span>}</td></tr>
               ))}
               {lineMaxima(t) && (
@@ -1800,9 +1801,9 @@ function BidsTabBody({ api, t }) {
                         ? <td className="num mono" data-l="vs ceiling" style={{ color: delta < 0 ? "var(--green)" : "var(--wax)" }}>{delta > 0 ? "+" : ""}{delta.toFixed(1)}%</td>
                         : <td className="num faint" data-l="vs ceiling">-</td>}
                       <td data-l="Flags">
-                        {over.length > 0 && <span className="chip warn" style={{ marginRight: 4 }} title={over.map((l) => l.desc).join(", ")}>
-                          Over your maximum on {over.length} {over.length === 1 ? "line" : "lines"}</span>}
-                        {part.length > 0 && <span className="chip" style={{ marginRight: 4 }} title={part.map((l) => `${l.desc}: ${offeredQty(b, l).toLocaleString()} of ${l.qty.toLocaleString()}`).join(", ")}>
+                        {over.length > 0 && <span className="chip warn" style={{ marginRight: 4 }} title={over.map(lineName).join(", ")}>
+                          Over your price cap on {over.length} {over.length === 1 ? "line" : "lines"}</span>}
+                        {part.length > 0 && <span className="chip" style={{ marginRight: 4 }} title={part.map((l) => `${lineName(l)}: ${offeredQty(b, l).toLocaleString()} of ${l.qty.toLocaleString()}`).join(", ")}>
                           Part quantity on {part.length} {part.length === 1 ? "line" : "lines"}</span>}
                         {low && <span className="chip warn">Abnormally low: verify viability</span>}
                         {!low && !over.length && !part.length && <span className="faint">-</span>}
@@ -1818,16 +1819,16 @@ function BidsTabBody({ api, t }) {
       {hasLines && (
         <div className="card">
           <div className="chead"><h3>Line by line</h3><span className="mono faint" style={{ marginLeft: "auto" }}>
-            unit rates · quantity shown where a vendor offers less than asked · lowest per line in green{maxed ? " · above your maximum in red, and scores nothing on that line" : ""}</span></div>
+            unit rates · quantity shown where a vendor offers less than asked · lowest per line in green{maxed ? " · above your price cap in red, and scores nothing on that line" : ""}</span></div>
           <div className="tscroll">
             <table className="tbl wide">
               <thead>
-                <tr><th>Line</th><th className="num">Qty</th>{maxed && <th className="num">Your max</th>}{bids.map((b) => <th key={b.id} className="num">{state.suppliers.find((x) => x.id === b.supplierId).name}</th>)}</tr>
+                <tr><th>Line</th><th className="num">Qty</th>{maxed && <th className="num">Your cap</th>}{bids.map((b) => <th key={b.id} className="num">{state.suppliers.find((x) => x.id === b.supplierId).name}</th>)}</tr>
               </thead>
               <tbody>
                 {t.lines.map((l) => (
                   <tr key={l.id}>
-                    <td>{l.desc}</td>
+                    <td><LineLabel line={l} /></td>
                     <td className="num mono muted">{l.qty.toLocaleString()}</td>
                     {maxed && <td className="num money muted">{fmtMoney(l.price)}</td>}
                     {bids.map((b) => {
@@ -2198,8 +2199,8 @@ function EvalTab({ api, t }) {
                         <td className="num mono">{cs != null ? cs.toFixed(0) : "-"}</td>
                         <td className="num mono" style={{ fontWeight: 600 }}>{total != null ? total.toFixed(1) : "-"}</td>
                         <td>
-                          {over.length > 0 && <span className="chip warn" style={{ marginRight: 4 }} title={over.map((l) => l.desc).join(", ")}>
-                            Over max: {over.length} {over.length === 1 ? "line" : "lines"}</span>}
+                          {over.length > 0 && <span className="chip warn" style={{ marginRight: 4 }} title={over.map(lineName).join(", ")}>
+                            Over cap: {over.length} {over.length === 1 ? "line" : "lines"}</span>}
                           {low && <span className="chip warn" style={{ marginRight: 4 }}>Abnormally low</span>}
                           {flags.map((c) => <span key={c.id} className="chip warn" title="Evaluators disagree strongly on this criterion" style={{ marginRight: 4 }}>Panel split: {c.name}</span>)}
                           {!low && !flags.length && !over.length && <span className="faint">-</span>}
@@ -2732,14 +2733,14 @@ function PublicationReview({ api, t }) {
         <div className="tscroll">
           <table className="tbl">
             <thead><tr><th>#</th><th>Line</th><th className="num">Qty</th><th>Unit</th>
-              <th className="num">Max per unit</th><th className="num">Line maximum</th></tr></thead>
+              <th className="num">Price cap / unit</th><th className="num">Line maximum</th></tr></thead>
             <tbody>
               {t.lines.map((l, i) => (
                 <tr key={l.id}><td className="mono muted">{i + 1}</td>
-                  <td>{l.desc}{l.itemCode ? <span className="mono faint"> · {l.itemCode}</span> : null}</td>
+                  <td><LineLabel line={l} code /></td>
                   <td className="num mono" data-l="Qty">{Number(l.qty).toLocaleString()}</td>
                   <td className="muted" data-l="Unit">{l.unit}</td>
-                  <td className="num" data-l="Max per unit">{l.price ? <Money n={l.price} /> : <span className="faint">not set</span>}</td>
+                  <td className="num" data-l="Price cap / unit">{l.price ? <Money n={l.price} /> : <span className="faint">not set</span>}</td>
                   <td className="num" data-l="Line maximum">{l.price ? <Money n={l.price * l.qty} /> : <span className="faint">-</span>}</td></tr>
               ))}
               <tr><td /><td style={{ fontWeight: 600 }}>Ceiling</td><td /><td /><td />
@@ -3035,7 +3036,7 @@ function AwardChoice({ api, t, pick, onPick }) {
               <tbody>
                 {lines.map((l) => (
                   <tr key={l.id}>
-                    <td>{l.desc}</td>
+                    <td><LineLabel line={l} /></td>
                     <td className="num mono muted">{Number(l.qty).toLocaleString()}</td>
                     {bids.map((b) => {
                       const r = (b.lines || {})[l.id];
@@ -3944,8 +3945,9 @@ function AddVendorDialog({ api, category, onClose, onAdded }) {
   );
 }
 
-/* `price` is the most the buyer will pay per unit, kept as typed until save. */
-const blankLine = () => ({ id: uid(), desc: "", qty: "", unit: "unit", price: "", itemCode: "" });
+/* `price` is the buyer's price cap per unit, kept as typed until save.
+   `location` is where the line is delivered, off the location list. */
+const blankLine = () => ({ id: uid(), desc: "", qty: "", unit: "unit", price: "", itemCode: "", location: "" });
 
 /* A document's copy in the company's SharePoint (core/sharepoint.py): a link
    once filed, a quiet note when filing failed, nothing while it is waiting or
@@ -3983,7 +3985,7 @@ function SharePointStatus({ sp }) {
    THE LINES ARE A GRID YOU CAN PASTE INTO. A tender carries up to 200 lines
    (the server holds the same limit, views.MAX_LINES), and the list usually
    already exists in a spreadsheet. So: copy the rows in Excel - description,
-   quantity, unit, most you will pay - and paste them into any description box,
+   quantity, unit, price cap, location - and paste them into any description box,
    or through "Paste from Excel". Enter on the last line starts the next one.
    On a wide screen the lines are a table with one header; on a phone each is
    a card with its own labels, because a header scrolled out of view labels
@@ -3991,7 +3993,8 @@ function SharePointStatus({ sp }) {
 export const MAX_LINES = 200;
 
 /** Spreadsheet rows as lines. Columns in order: description, quantity, unit,
-    most per unit. A header row and blank rows are skipped; "₦1,200" is 1200. */
+    price cap per unit, delivery location. A header row and blank rows are
+    skipped; "₦1,200" is 1200; a location not on the list is left blank. */
 export function parsePastedLines(text) {
   const num = (v) => {
     const n = Number(String(v ?? "").replace(/[₦N,\s]/gi, ""));
@@ -3999,11 +4002,11 @@ export function parsePastedLines(text) {
   };
   const out = [];
   String(text || "").replace(/\r/g, "").split("\n").forEach((row, i) => {
-    const [desc = "", qty = "", unit = "", price = ""] = row.split("\t").map((c) => c.trim());
+    const [desc = "", qty = "", unit = "", price = "", loc = ""] = row.split("\t").map((c) => c.trim());
     if (!desc) return;
     if (i === 0 && !num(qty) && /desc|item|product|name|material/i.test(desc)) return;
     out.push({ ...blankLine(), desc: desc.slice(0, 200), qty: num(qty), unit: unitFor(unit) || "unit",
-               price: num(price) });
+               price: num(price), location: locationFor(loc) });
   });
   return out;
 }
@@ -4027,10 +4030,11 @@ function PasteLinesDialog({ room, onClose, onAdd }) {
             </>}>
       <p className="hint" style={{ marginTop: 0 }}>
         In Excel, select the rows and copy them. Columns in this order: <b>description</b>, <b>quantity</b>,
-        <b> unit</b>, and the <b>most you will pay per unit</b> (optional). A header row is ignored.
+        <b> unit</b>, then two optional ones: your <b>price cap per unit</b> and the <b>delivery location</b>.
+        A header row is ignored.
       </p>
       <textarea className="in mono" rows={9} autoFocus value={text} onChange={(e) => setText(e.target.value)}
-                aria-label="Pasted rows" placeholder={"Flour, 50kg\t100\tbag\t42000\nSugar, granulated\t50\tbag\t38000"} />
+                aria-label="Pasted rows" placeholder={"AGO (Diesel)\t33000\tlitre\t1250\tLagos\nLPG (Cooking Gas)\t2000\tkg\t1100\tAbuja"} />
       <div className="hint" role="status">
         {!text.trim() ? "Nothing pasted yet."
           : !rows.length ? "No rows with a description found. Check the first column is the description."
@@ -4041,13 +4045,14 @@ function PasteLinesDialog({ room, onClose, onAdd }) {
       {rows.length > 0 && (
         <div className="tscroll" style={{ marginTop: 8, maxHeight: 220 }}>
           <table className="tbl">
-            <thead><tr><th>Description</th><th className="num">Qty</th><th>Unit</th><th className="num">Most per unit</th></tr></thead>
+            <thead><tr><th>Description</th><th className="num">Qty</th><th>Unit</th><th className="num">Price cap</th><th>Location</th></tr></thead>
             <tbody>
               {rows.slice(0, 8).map((r) => (
                 <tr key={r.id}><td>{r.desc}</td><td className="num mono">{r.qty || <span className="faint">-</span>}</td>
-                  <td>{r.unit}</td><td className="num money">{r.price ? fmtMoney(Number(r.price)) : <span className="faint">-</span>}</td></tr>
+                  <td>{r.unit}</td><td className="num money">{r.price ? fmtMoney(Number(r.price)) : <span className="faint">-</span>}</td>
+                  <td>{r.location || <span className="faint">-</span>}</td></tr>
               ))}
-              {rows.length > 8 && <tr><td colSpan={4} className="faint">and {rows.length - 8} more</td></tr>}
+              {rows.length > 8 && <tr><td colSpan={5} className="faint">and {rows.length - 8} more</td></tr>}
             </tbody>
           </table>
         </div>
@@ -4060,16 +4065,37 @@ function LinesGrid({ lines, onLines, ceiling, somePriced, budgetVisible, onBudge
   const [pasting, setPasting] = useState(false);
   const [find, setFind] = useState("");
   const [note, setNote] = useState("");
+  /* After a place is picked on one line: offer it to the lines with none. */
+  const [offer, setOffer] = useState(null);
   const wrap = useRef(null);
   const full = lines.length >= MAX_LINES;
   const setLine = (id, k, v) => onLines(lines.map((x) => (x.id === id ? { ...x, [k]: v } : x)));
   const focusDesc = (id) => setTimeout(() => wrap.current?.querySelector(`[data-line="${id}"] .ldesc`)?.focus(), 0);
+  /* A new line goes to the same place as the line before it: most tenders
+     deliver several lines to one site, and the chip is one click to change. */
   const addLine = (after) => {
     if (full) return;
-    const fresh = blankLine();
+    const prev = after ? lines.find((x) => x.id === after) : lines[lines.length - 1];
+    const fresh = { ...blankLine(), location: prev?.location || "" };
     const at = after ? lines.findIndex((x) => x.id === after) + 1 : lines.length;
     onLines([...lines.slice(0, at), fresh, ...lines.slice(at)]);
     focusDesc(fresh.id);
+  };
+  /* Picking a product fills the description and the unit it is sold in. */
+  const pickProduct = (l) => (p) => onLines(lines.map((x) => (x.id === l.id
+    ? { ...x, desc: p.value, unit: unitFor(p.unit) || x.unit } : x)));
+  const setLocation = (l) => (v) => {
+    onLines(lines.map((x) => (x.id === l.id ? { ...x, location: v } : x)));
+    setOffer(v ? { id: l.id, location: v } : null);
+  };
+  const used = [...new Set(lines.map((x) => x.location).filter(Boolean))];
+  const offerFor = (l) => (offer && offer.id === l.id && l.location === offer.location
+    ? lines.filter((x) => x.id !== l.id && !x.location).length : 0);
+  const applyEverywhere = () => {
+    const k = lines.filter((x) => !x.location).length;
+    onLines(lines.map((x) => (x.location ? x : { ...x, location: offer.location })));
+    setNote(`${offer.location} is now the delivery location on ${k} more ${k === 1 ? "line" : "lines"}.`);
+    setOffer(null);
   };
   /* Rows pasted into a description box land from that line down: the line
      itself takes the first row if it was empty, the rest go in after it. */
@@ -4096,7 +4122,8 @@ function LinesGrid({ lines, onLines, ceiling, somePriced, budgetVisible, onBudge
     if (e.key === "Enter" && !e.shiftKey && lines[lines.length - 1]?.id === l.id) { e.preventDefault(); addLine(l.id); }
   };
   const q = find.trim().toLowerCase();
-  const shown = q ? lines.filter((l) => l.desc.toLowerCase().includes(q) || (l.itemCode || "").toLowerCase().includes(q)) : lines;
+  const shown = q ? lines.filter((l) => l.desc.toLowerCase().includes(q) || (l.itemCode || "").toLowerCase().includes(q)
+    || (l.location || "").toLowerCase().includes(q)) : lines;
   const missing = lines.filter((l) => !l.desc.trim() || !(Number(l.qty) > 0)).length;
 
   return (
@@ -4106,8 +4133,9 @@ function LinesGrid({ lines, onLines, ceiling, somePriced, budgetVisible, onBudge
         <span className={"mono faint lgcount" + (full ? " full" : "")}>{lines.length} of {MAX_LINES} lines</span>
       </div>
       <div className="hint" style={{ marginTop: 2, marginBottom: 10 }}>
-        One line per item. The most you will pay per unit is optional and vendors never see it; with one on
-        every line, bids are graded against them. Lists in Excel can be pasted straight in.
+        One line per item, and where it is delivered. Start typing and the usual items come up. A price cap
+        per unit is optional and vendors never see it; put one on every line and bids are graded against
+        them. Lists in Excel can be pasted straight in.
       </div>
       <div className="lgtools">
         <button className="btn sm" onClick={() => setPasting(true)} disabled={full && !lines.length}>
@@ -4126,8 +4154,9 @@ function LinesGrid({ lines, onLines, ceiling, somePriced, budgetVisible, onBudge
         <div className="lgrow lghead" role="row">
           <span role="columnheader" className="lgn">#</span><span role="columnheader" className="lgitem">Item</span>
           <span role="columnheader" className="lgdesc">Description</span><span role="columnheader" className="lgq num">Quantity</span>
-          <span role="columnheader" className="lgu">Unit</span><span role="columnheader" className="lgm num">Most per unit <i>optional</i></span>
+          <span role="columnheader" className="lgu">Unit</span><span role="columnheader" className="lgm num">Price cap / unit <i>optional</i></span>
           <span role="columnheader" className="lgt num">Line maximum</span><span role="columnheader" className="lgdel" aria-label="Remove" />
+          <span role="columnheader" className="lgloc">Delivery location</span>
         </div>
         {shown.map((l) => {
           const n = lines.indexOf(l) + 1;
@@ -4143,10 +4172,10 @@ function LinesGrid({ lines, onLines, ceiling, somePriced, budgetVisible, onBudge
                                 unit: (it && unitFor(it.uom)) || x.unit }
                             : x))} />
               </span>
-              <label role="cell" className="lgcell lgdesc"><span className="lglbl">Description</span>
-                <input className="in ldesc" placeholder="e.g. Mozzarella, shredded" aria-label={"Line " + n + " description"}
-                       value={l.desc} onChange={(e) => setLine(l.id, "desc", e.target.value)}
-                       onPaste={pasteInto(l)} onKeyDown={enterNext(l)} /></label>
+              <div role="cell" className="lgcell lgdesc"><span className="lglbl">Description</span>
+                <ProductInput inputClassName="ldesc" placeholder="Start typing: AGO, LPG…" ariaLabel={"Line " + n + " description"}
+                              value={l.desc} onChange={(v) => setLine(l.id, "desc", v)} onPick={pickProduct(l)}
+                              onPaste={pasteInto(l)} onKeyDown={enterNext(l)} /></div>
               <label role="cell" className="lgcell lgq"><span className="lglbl">Quantity</span>
                 <input className="in num" type="number" min="1" inputMode="numeric" placeholder="e.g. 500"
                        aria-label={"Line " + n + " quantity"} value={l.qty}
@@ -4154,9 +4183,9 @@ function LinesGrid({ lines, onLines, ceiling, somePriced, budgetVisible, onBudge
               <div role="cell" className="lgcell lgu"><span className="lglbl">Unit</span>
                 <UnitSelect ariaLabel={"Line " + n + " unit"} required value={l.unit}
                             onChange={(v) => setLine(l.id, "unit", v)} /></div>
-              <label role="cell" className="lgcell lgm"><span className="lglbl">Most per {l.unit || "unit"} <i>optional</i></span>
+              <label role="cell" className="lgcell lgm"><span className="lglbl">Price cap per {l.unit || "unit"} <i>optional</i></span>
                 <input className="in num" type="number" min="0" inputMode="numeric" placeholder="₦"
-                       aria-label={"Line " + n + " most you will pay per unit"} value={l.price}
+                       aria-label={"Line " + n + " price cap per unit"} value={l.price}
                        onChange={(e) => setLine(l.id, "price", e.target.value)} onKeyDown={enterNext(l)} /></label>
               <div role="cell" className="lgcell lgt"><span className="lglbl">Line maximum</span>
                 <span className="ltot money">
@@ -4164,6 +4193,15 @@ function LinesGrid({ lines, onLines, ceiling, somePriced, budgetVisible, onBudge
                 </span></div>
               <button className="btn sm iconly lgdel" aria-label={"Remove line " + n} role="cell"
                       onClick={() => onLines(lines.filter((x) => x.id !== l.id))}><Icon n="close" s={13} /></button>
+              <div role="cell" className="lgloc">
+                <LocationPick value={l.location} onChange={setLocation(l)} used={used}
+                              ariaLabel={"Line " + n + " delivery location"} />
+                {offerFor(l) > 0 && (
+                  <button type="button" className="locall" onClick={applyEverywhere}>
+                    <Icon n="plus" s={11} />Same for the other {offerFor(l)} {offerFor(l) === 1 ? "line" : "lines"}
+                  </button>
+                )}
+              </div>
             </div>
           );
         })}
@@ -4180,16 +4218,16 @@ function LinesGrid({ lines, onLines, ceiling, somePriced, budgetVisible, onBudge
       <div className="hint" style={{ textAlign: "right" }}>
         {full ? `This tender has the most lines one tender can carry (${MAX_LINES}). Split anything else into a second tender.`
           : ceiling > 0 ? "What the line maximums add up to. It also decides who has to approve this."
-          : somePriced ? "Give every line a maximum to get a total. Without one on every line there is no maximum order value."
-          : "No maximums given. Where there is an approval threshold, this goes for sign-off because its value is unknown."}
+          : somePriced ? "Give every line a price cap to get a total. Without one on every line there is no maximum order value."
+          : "No price caps given. Where there is an approval threshold, this goes for sign-off because its value is unknown."}
       </div>
       <label className="checkline" style={{ marginTop: 10 }}>
         <input type="checkbox" checked={!!budgetVisible && ceiling > 0} disabled={ceiling <= 0}
                onChange={(e) => onBudgetVisible(e.target.checked)} />
         <span>Show the maximum order value to vendors
           <span className="hint" style={{ display: "block" }}>
-            {ceiling > 0 ? `Vendors will see ${fmtMoney(ceiling)} in their invitation and bid room. The per-line maximums stay hidden.`
-              : "Needs a maximum on every line."}
+            {ceiling > 0 ? `Vendors will see ${fmtMoney(ceiling)} in their invitation and bid room. The price caps on each line stay hidden.`
+              : "Needs a price cap on every line."}
           </span></span>
       </label>
       {pasting && <PasteLinesDialog room={{ add: MAX_LINES - lines.filter((x) => x.desc.trim() || String(x.qty).trim()).length,
@@ -4386,7 +4424,7 @@ export function NewTender({ api, editId }) {
   const draftScope = async () => {
     setBusy(true);
     try {
-      const out = await ai.scope({ title: f.title, category: f.category, lines: f.lines.map((l) => l.desc) });
+      const out = await ai.scope({ title: f.title, category: f.category, lines: f.lines.map(lineName) });
       if (out) set("scope", out);
     } catch (e) { if (!f.scope) set("scope", e.message); }
     setBusy(false);
@@ -4414,7 +4452,7 @@ export function NewTender({ api, editId }) {
       scope: f.scope.trim(),
       lines: isAuction ? [] : f.lines.filter((l) => l.desc.trim()).map((l) => ({
         id: l.id, desc: l.desc.trim(), qty: Number(l.qty), unit: l.unit.trim() || "unit",
-        itemCode: l.itemCode || "", price: Number(l.price) || 0 })),
+        itemCode: l.itemCode || "", location: l.location || "", price: Number(l.price) || 0 })),
       twoStage: f.twoStage && f.bidMode !== "open", techThreshold: Number(f.techThreshold) || 70,
       technicalDocumentRequired: f.technicalDocumentRequired ?? true,
       commercialDocumentRequired: f.commercialDocumentRequired ?? false,
@@ -4847,30 +4885,43 @@ export const DRAFT_CSS = `
 .lghead{display:none !important}
 .lgrow{display:grid;gap:8px;align-items:end;padding:10px 0;border-bottom:1px solid var(--line);
   grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;
-  grid-template-areas:"n item item" "desc desc desc" "qty unit del" "max tot tot"}
+  grid-template-areas:"n item item" "desc desc desc" "loc loc loc" "qty unit del" "max tot tot";
+  transition:background var(--t) var(--ease)}
+.lgrow:not(.lghead):focus-within{background:linear-gradient(90deg,var(--brand-tint),transparent 70%)}
 .lgn{grid-area:n;align-self:center}
 .lgitem{grid-area:item;justify-self:end;align-self:center}
 .lgdesc{grid-area:desc}
 .lgq{grid-area:qty}.lgu{grid-area:unit}.lgm{grid-area:max}.lgt{grid-area:tot}
 .lgdel{grid-area:del;align-self:end;min-width:34px;min-height:34px;padding:0;display:inline-flex;
   align-items:center;justify-content:center}
-.lgrow.lgbad .ldesc:placeholder-shown,.lgrow.lgbad input[type=number]:placeholder-shown{border-color:var(--wax)}
+/* where the line is delivered: a pin chip under the description */
+.lgloc{grid-area:loc;display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0;align-self:center}
+.lghead .lgloc{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.locall{display:inline-flex;align-items:center;gap:4px;border:0;background:none;padding:3px 4px;font:inherit;
+  font-size:11.5px;font-weight:550;color:var(--brand);cursor:pointer;border-radius:6px;animation:dk-in 240ms ease}
+.locall:hover{text-decoration:underline;text-underline-offset:2px}
+/* only what a line must have: the price cap is optional and stays quiet */
+.lgrow.lgbad .ldesc:placeholder-shown,.lgrow.lgbad .lgq input:placeholder-shown{border-color:var(--wax)}
 .lgcell{display:flex;flex-direction:column;gap:4px;min-width:0}
 .lgcell>.lglbl{font-size:11px;color:var(--muted)}
-.lgcell>.lglbl i,.lghead i{font-style:normal;color:var(--faint)}
+/* "optional", as a small tag rather than more words in the label */
+.lgcell>.lglbl i,.lghead i{font-style:normal;font-size:9.5px;font-weight:550;letter-spacing:.01em;color:var(--muted);
+  background:var(--sunk);border:1px solid var(--line);border-radius:99px;padding:0 6px;margin-left:3px;white-space:nowrap}
 .lgcell .ltot{font-weight:600;padding:9px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .lgrow .in.num{text-align:right}
 @container (min-width:520px){
   .lgrow{grid-template-columns:22px repeat(4,minmax(0,1fr)) auto;
-    grid-template-areas:"n desc desc desc item item" ". qty unit max tot del";padding:8px 0}
+    grid-template-areas:"n desc desc desc item item" ". loc loc loc loc loc" ". qty unit max tot del";padding:8px 0}
   .lgitem{justify-self:end}
 }
 @container (min-width:780px){
   .lghead{display:grid !important;font-size:11px;color:var(--muted);padding:2px 0 6px}
   .lghead>span{align-self:end}
   .lghead .num{text-align:right}
-  .lgrow{grid-template-columns:24px auto minmax(150px,1fr) 78px 112px 108px 104px 36px;
-    grid-template-areas:"n item desc qty unit max tot del";align-items:center;padding:4px 0;gap:6px}
+  .lgrow{grid-template-columns:24px auto minmax(150px,1fr) 78px 112px 112px 104px 36px;
+    grid-template-areas:"n item desc qty unit max tot del" ". . loc loc loc loc loc loc";
+    align-items:center;padding:6px 0 7px;column-gap:6px;row-gap:5px}
+  .lgrow.lghead{grid-template-areas:"n item desc qty unit max tot del";padding:2px 0 6px}
   .lgdel{align-self:center}
   .lgitem{justify-self:start}
   .lgcell>.lglbl{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
