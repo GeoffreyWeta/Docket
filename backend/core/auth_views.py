@@ -49,7 +49,32 @@ def _body(request):
 
 def _demo_usernames():
     from .seed import DEMO_USERS
-    return {username for username, _, _ in DEMO_USERS} | {"auctionhost", "staffbidder"}
+    return ({username for username, _, _ in DEMO_USERS} | {"auctionhost", "staffbidder"}
+            | _tester_vendors())
+
+
+def _tester_vendors():
+    """Vendor logins the approved testers made in the demo, which get a
+    one-click door beside the prepared ones.
+
+    The approved testers are the demo's MAIL_ALLOW list (settings.py): the
+    people it sends real mail to. A vendor login whose sign-in email is on that
+    list was registered by one of them from a demo invitation, so the team can
+    switch into it the way it switches into the sample bidders. Anybody else's
+    login still needs its password: the list is what keeps a stranger who
+    registers a company on the open demo from adding a button to it.
+
+    Vendor logins only. A staff login is never made passwordless this way, and
+    without the list (every real workspace) this is empty.
+    """
+    rules = getattr(settings, "MAIL_ALLOW", None)
+    if not settings.DEMO_LOGIN or not rules:
+        return set()
+    from .mail_guard import allowed
+    names = (User.objects.filter(is_active=True, is_superuser=False, profile__supplier__isnull=False,
+                                 profile__persona__isnull=True)
+             .values_list("username", flat=True))
+    return {n for n in names if allowed(n, rules)}
 
 
 def _demo_accounts():
@@ -99,9 +124,12 @@ def _demo_accounts():
     for u in sorted(users, key=lambda u: u.profile.persona_id):
         if u.profile.persona_id not in seen:
             out.append(row(u))
-    for u in (User.objects.filter(username__in=_demo_usernames(), profile__supplier__isnull=False, is_active=True)
-              .exclude(is_superuser=True)
-              .select_related("profile__supplier").order_by("profile__supplier__id")):
+    testers = _tester_vendors()
+    vendors = (User.objects.filter(username__in=_demo_usernames(), profile__supplier__isnull=False, is_active=True)
+               .exclude(is_superuser=True).select_related("profile__supplier"))
+    # The sample bidders first, then the testers' own companies.
+    for u in sorted(vendors, key=lambda u: (u.username in testers, u.profile.supplier.name.lower()
+                                            if u.username in testers else u.profile.supplier_id)):
         s = u.profile.supplier
         out.append({"username": u.username, "label": f"{s.name} · Bidder", "role": "supplier"})
     return out
