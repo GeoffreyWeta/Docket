@@ -67,7 +67,9 @@ def _take(token, kind):
 
 
 def _link(request, param, token):
-    base = request.build_absolute_uri("/").rstrip("/")
+    # The host from the request, the path from settings: behind the shared
+    # domain the demo's request arrives as /api/, which says nothing of /demo.
+    base = request.build_absolute_uri("/").rstrip("/") + settings.PUBLIC_PATH_PREFIX
     return f"{base}/?{param}={token}"
 
 

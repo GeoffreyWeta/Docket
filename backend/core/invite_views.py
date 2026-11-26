@@ -34,7 +34,8 @@ GRAPH_SEND_CAP = 50
 
 
 def send_cap():
-    return GRAPH_SEND_CAP if settings.EMAIL_BACKEND == "core.graph_mail.GraphEmailBackend" else SEND_CAP
+    from .mail_guard import delivery_backend
+    return GRAPH_SEND_CAP if delivery_backend() == "core.graph_mail.GraphEmailBackend" else SEND_CAP
 
 
 def _known_emails():

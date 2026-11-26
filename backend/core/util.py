@@ -469,7 +469,7 @@ def base_url():
     can still be right: configuration.
     """
     from django.conf import settings
-    return settings.PUBLIC_BASE_URL
+    return settings.PUBLIC_BASE_URL + getattr(settings, "PUBLIC_PATH_PREFIX", "")
 
 
 def org_name():

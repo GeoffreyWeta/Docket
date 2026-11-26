@@ -379,14 +379,35 @@ const SCREEN_TITLES = {
   invite: "Accept your invitation", reset: "Choose a new password",
 };
 
+/* A link the demo mailed out: /demo/app/bidroom/7, /demo/?register=<token>.
+   The demo shares this domain with the real workspace, so the server puts
+   /demo in front of its links (PUBLIC_PATH_PREFIX) to say which backend they
+   belong to. Without it an invited vendor's link opened the real workspace,
+   which had never heard of the token. Point this tab at the demo, drop the
+   prefix and route the rest as usual. Bare /demo is still the persona page. */
+const DEMO_PREFIX = "/demo";
+const TOKEN_PARAMS = ["register", "vtoken", "itoken", "rtoken"];
+function demoLinkInUrl() {
+  const path = window.location.pathname.replace(/\/+$/, "").toLowerCase();
+  const q = new URLSearchParams(window.location.search);
+  const under = path.startsWith(DEMO_PREFIX + "/");
+  const token = path === DEMO_PREFIX && TOKEN_PARAMS.some((k) => q.get(k));
+  if (!under && !token) return false;
+  setDemo(true);
+  const rest = window.location.pathname.replace(/\/+$/, "").slice(DEMO_PREFIX.length) || "/";
+  window.history.replaceState({}, "", rest + window.location.search + window.location.hash);
+  return true;
+}
+
 function publicScreenFromUrl() {
+  const fromDemo = demoLinkInUrl();
   const path = window.location.pathname.replace(/\/+$/, "").toLowerCase();
   /* A workspace address with nobody signed in - usually a link in an email.
-     Sign in first, then carry on to it. */
+     Sign in first, then carry on to it. A demo link signs in to the demo. */
   if (!getToken() && path.startsWith(APP + "/")) {
     keepNext(window.location.pathname + window.location.search);
     window.history.replaceState({}, "", "/signin");
-    setDemo(false);
+    if (!fromDemo) setDemo(false);
     return { name: "signin" };
   }
   /* Opening /demo points this browser at the demo backend, and it has to happen
@@ -401,7 +422,7 @@ function publicScreenFromUrl() {
      flag lives in sessionStorage, so without this a tab that had opened /demo
      and then loaded /signin sent the real sign-in form - password and all -
      to the demo's backend, and the password was refused there. */
-  else if (!getToken()) setDemo(false);
+  else if (!getToken() && !fromDemo) setDemo(false);
   if (PATHS[path]) return { name: PATHS[path] };
   const q = new URLSearchParams(window.location.search);
   if (q.get("vtoken")) return { name: "verify", token: q.get("vtoken") };

@@ -25,6 +25,14 @@ PUBLIC_BASE_URL = os.environ.get(
     "PUBLIC_BASE_URL",
     f"https://{RENDER_HOST}" if RENDER_HOST else "http://localhost:5173",
 ).rstrip("/")
+# Where this workspace's pages sit under PUBLIC_BASE_URL, for the links in its
+# emails. Empty for a workspace at the root. The Lightsail demo shares its
+# domain with the real workspace and lives at /demo, so its links must read
+# https://docket.example.com/demo/app/... or they open the real workspace,
+# which has never heard of the demo's tenders or tokens. The page strips the
+# prefix and talks to the demo (frontend/src/App.jsx, demoLinkInUrl).
+_path_prefix = os.environ.get("PUBLIC_PATH_PREFIX", "").strip().strip("/")
+PUBLIC_PATH_PREFIX = f"/{_path_prefix}" if _path_prefix else ""
 
 # `*` is the default because managed load balancers (Render, Lightsail, an ALB)
 # health-check the container on an internal address whose Host header is not the
@@ -200,6 +208,14 @@ DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "DOCKET <no-reply@dock
 # that only lets us send from some other domain. Comma-separated; empty means
 # replies go to the From address.
 EMAIL_REPLY_TO = [a.strip() for a in os.environ.get("EMAIL_REPLY_TO", "").split(",") if a.strip()]
+# Who real mail may reach. MAIL_ALLOW (comma-separated addresses and @domains)
+# keeps everybody else's mail in the log; MAIL_SUBJECT_TAG ("[DEMO]") goes in
+# front of every subject. For the demo, which anybody can open: core/mail_guard.py.
+MAIL_ALLOW = {a.strip().lower() for a in os.environ.get("MAIL_ALLOW", "").split(",") if a.strip()}
+MAIL_SUBJECT_TAG = os.environ.get("MAIL_SUBJECT_TAG", "").strip()
+MAIL_DELIVERY_BACKEND = EMAIL_BACKEND
+if (MAIL_ALLOW or MAIL_SUBJECT_TAG) and EMAIL_BACKEND != "django.core.mail.backends.console.EmailBackend":
+    EMAIL_BACKEND = "core.mail_guard.AllowListBackend"
 
 # ---- proxy / TLS ---------------------------------------------------------
 #
